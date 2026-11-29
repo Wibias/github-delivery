@@ -36,7 +36,7 @@ For merge-ready review, **find bugs before bots**: verify wiring, operator smoke
 
 **Zero findings** alone are insufficient: verify reachable callers, baseline behavior and exercised scope. No reported findings never proves no bugs.
 
-Always-on hot-path cost is contract evidence. Compare baseline and candidate using the same measurement method and representative inputs. Report latency distribution (p50/p95 when meaningful), relevant cold-start impact; mark missing/insufficient measurements unproven.
+Always-on hot path cost is contract evidence. Compare baseline and candidate using the same measurement method and representative inputs. Report latency distribution (p50/p95 when meaningful), relevant cold-start impact; mark missing/insufficient measurements unproven.
 
 ### GD-REVIEW-009 — Public security output is redacted
 
