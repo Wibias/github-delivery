@@ -11,6 +11,8 @@ All notable changes to `github-delivery` are documented here.
 ### Changed
 
 - Bumped the package version from `1.10.1` to `1.10.2`.
+- Ported conditional capability mapping and explicit spec-evolution deltas from AgentHub #322: independently testable capabilities receive separate consumer, scope, dependency and acceptance evidence; bounded single-capability requests avoid unnecessary hierarchy. Added two offline evaluation cases and support for natural-language conversion requests (e.g. turn an initiative into a PRD).
+- Ported review-policy guidance from AgentHub: zero findings alone do not establish adequate coverage; reviewers must verify reachable callers, baseline behavior and exercised scope. Explicitly prohibit publication of raw secrets in review evidence.
 
 ## [1.10.1] - 2026-11-29
 

@@ -437,3 +437,17 @@ test("stacked merge requests stay on stacked-prs with merge authority", () => {
   assert.equal(mergeStack.mutationMode, "maintainer");
   assert.ok(mergeStack.explicitActions.includes("merge_pr"));
 });
+
+test("routes conversion to a PRD without granting explicit mutation actions", () => {
+  for (const prompt of [
+    "Use github-delivery to turn this initiative into a PRD.",
+    "Convert this conversation into a product requirements document.",
+  ]) {
+    assert.deepEqual(routeShippingGithubPrompt(prompt), {
+      skill: "github-delivery",
+      workflow: "references/issue-workflows.md",
+      mutationMode: "maintainer",
+      explicitActions: [],
+    }, prompt);
+  }
+});

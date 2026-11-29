@@ -32,18 +32,20 @@ When the PR is not ours under `GD-GIT-004`, do not base-sync, push, or simplify 
 
 ### GD-REVIEW-008 — Proactive contract verification is necessary
 
-For merge-ready review, **find bugs before bots** and verify the diff's contracts: wiring, operator smoke, test honesty, docs/non-goals, input/evidence semantics, hot-path scale, malformed inputs, serialization/trace budgets, recursion termination, and payload completeness. Where applicable enforce one decision/clock, filter before LIMIT, aggregate semantics matching docs, byte-true budgets, bounded memory, absent-vs-malformed distinctions, complete source aggregation, and no self-recursion. Unknown must not outrank measured; incomplete verification blocks a positive verdict.
+For merge-ready review, **find bugs before bots**: verify wiring, operator smoke, test honesty, docs/non-goals, input/evidence semantics, hot-path scale, malformed inputs, serialization/trace budgets, recursion termination and payload completeness. Enforce applicable invariants: one decision/clock, filter before LIMIT, documented aggregates, byte-true budgets, bounded memory, absent vs malformed, all contributing sources, no self-recursion. Unknown must not outrank measured; incomplete verification blocks a positive verdict.
 
-For any always-on hot path, cost is contract evidence. Compare baseline and candidate with the same measurement method and representative inputs. Report a latency distribution with p50 and p95 when the sample supports meaningful percentiles, include cold-start impact when relevant, and mark unavailable or insufficient measurements unproven.
+**Zero findings** alone are insufficient: verify reachable callers, baseline behavior and exercised scope. No reported findings never proves no bugs.
+
+Always-on hot-path cost is contract evidence. Compare baseline and candidate using the same measurement method and representative inputs. Report latency distribution (p50/p95 when meaningful), relevant cold-start impact; mark missing/insufficient measurements unproven.
 
 ### GD-REVIEW-009 — Public security output is redacted
 
-Post security relevance and remediation publicly when appropriate, but keep actionable exploit details or sensitive secrets in the private user conversation unless disclosure is explicitly safe and authorized.
+Publish security relevance/remediation when appropriate. Keep actionable exploit details and sensitive secrets private unless disclosure is explicitly safe and authorized. Never publish raw secrets or secret values in review comments, logs, screenshots or reproducibility evidence; redact and summarize.
 
 ### GD-REVIEW-010 — Use regression-first evidence without forcing bad tests
 
-When an authorized workflow fixes a confirmed bug, apply `references/regression-first.md`. Prefer a failing-before automated test when a focused test path is cheap and natural. When a new test would require disproportionate harness work or low-signal mocks, require the closest executable before/after regression check instead and record why. This policy supersedes absolute test-first or test-count language in detailed review methods; a method may demand regression evidence, but it must not demand low-value tests merely to satisfy a ritual.
+For authorized confirmed bug fixes, apply `references/regression-first.md`. Prefer a focused failing-before automated test when cheap and natural; if disproportionate harness work or low-signal mocks are needed, require the closest executable before/after check and record why. This supersedes absolute test-first/test-count language: require regression evidence, not ritual low-value tests.
 
 ### GD-REVIEW-011 — Prove material non-local safety assumptions
 
-When a change has material non-local risk that direct caller search does not settle, apply `references/safety-invariant.md`. Name the fact the positive verdict depends on, record the strongest proof level reached, and mark a material invariant `unproven` instead of rounding prose up to safe. Semantic propagation maps the affected system; the safety-invariant proof tests the key assumption inside that system.
+For material non-local risk unresolved by direct caller search, apply `references/safety-invariant.md`: name the fact the verdict depends on, record the strongest proof level, and mark unproved material invariants `unproven`. Semantic propagation maps the system; invariant proof tests its key assumption.
