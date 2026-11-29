@@ -67,12 +67,17 @@ export async function chooseInstallation(installations, {
   return installations[index] || null;
 }
 
+function failAmbiguousInstallations(installations) {
+  const candidates = installations.map(entry => "  " + entry.target + " (" + (entry.version || "unknown") + ")");
+  fail(["bootstrap_installation_ambiguous", "Multiple GitHub Delivery installations found. Re-run with --target PATH:", ...candidates].join("\n"));
+}
+
 function selectSingleTarget(options, installations, code, predicate = (entry) => entry.valid === true) {
   if (options.target) return resolve(options.target);
   const eligible = installations.filter(predicate);
   if (eligible.length === 1) return resolve(eligible[0].target);
   if (eligible.length === 0) fail(code);
-  fail("bootstrap_installation_ambiguous");
+  failAmbiguousInstallations(eligible);
 }
 
 function updateEligible(entry) {
@@ -123,7 +128,7 @@ export async function runBootstrap(argv = [], dependencies = {}) {
   if (options.command === "doctor") {
     if (options.target) return doctor({ target: resolve(options.target) });
     const eligible = installations.filter(updateEligible);
-    if (eligible.length > 1) fail("bootstrap_installation_ambiguous");
+    if (eligible.length > 1) failAmbiguousInstallations(eligible);
     return doctor({ target: eligible[0]?.target || null });
   }
 

@@ -1,5 +1,5 @@
 import { boundedSpawnSync } from "./subprocess-policy.mjs";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -189,6 +189,7 @@ export function discoverInstallations({
   explicitTarget = null,
   exists = existsSync,
   readFile = readFileSync,
+  realpath = realpathSync.native,
 } = {}) {
   const candidates = explicitTarget
     ? [resolve(explicitTarget)]
@@ -202,7 +203,16 @@ export function discoverInstallations({
   const seen = new Set();
   const installations = [];
   for (const candidate of candidates) {
-    const target = resolve(candidate);
+    let target = resolve(candidate);
+    if (!explicitTarget) {
+      // Update the physical directory, not a host-specific junction or symlink.
+      // Unresolved candidates retain their own identity; never guess equivalence.
+      try {
+        target = resolve(realpath(target));
+      } catch {
+        // Missing paths and unresolved aliases are handled by the existing probes.
+      }
+    }
     if (seen.has(target)) continue;
     seen.add(target);
 
