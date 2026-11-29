@@ -2,6 +2,16 @@
 
 All notable changes to `github-delivery` are documented here.
 
+## [1.10.2] - 2026-11-29
+
+### Fixed
+
+- Automatic installation discovery now resolves Windows junctions and directory symlinks to their physical paths before deduplication, so shared skills no longer cause false `bootstrap_installation_ambiguous` errors in update, setup, doctor, or guided selection. The physical directory is selected rather than the alias; legacy installations are also deduplicated. Distinct installations remain blocked and the error now lists candidate paths and versions with `--target` guidance. Explicit target selection is unchanged. Added filesystem-backed regression tests.
+
+### Changed
+
+- Bumped the package version from `1.10.1` to `1.10.2`.
+
 ## [1.10.1] - 2026-11-29
 
 ### Changed
