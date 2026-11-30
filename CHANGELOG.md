@@ -2,6 +2,12 @@
 
 All notable changes to `github-delivery` are documented here.
 
+## [Unreleased]
+
+### Changed
+
+- Implementation tickets identify a verified parent by title and tracker reference and omit the Parent section when no parent issue exists. Existing parent/child link, dependency and mutation rules are unchanged.
+
 ## [1.10.2] - 2026-11-29
 
 ### Fixed
