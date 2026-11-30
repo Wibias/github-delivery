@@ -2,7 +2,7 @@
 
 All notable changes to `github-delivery` are documented here.
 
-## [Unreleased]
+## [1.10.3] - 2026-11-30
 
 ### Changed
 
