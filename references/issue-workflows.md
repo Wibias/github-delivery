@@ -72,7 +72,7 @@ Use when converting a plan, PRD, spec, or issue into implementation tickets.
 6. Present the breakdown for approval before publishing unless the user already requested direct issue creation.
 7. Publish direct requested issues with `create_issue`. Use `create_follow_up_issue` only for an explicitly identified follow-up issue from the governing workflow.
 8. Publish each implementation issue with this shape:
-   - Parent
+   - Parent (only when an existing parent issue is verified; include its title followed by its tracker reference, such as `Parent title (#123)` or `Parent title (owner/repo#123)`; otherwise omit the section)
    - What to build
    - Acceptance criteria
    - Blocked by
