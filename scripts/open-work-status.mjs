@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { boundedExecFileSync } from "./lib/subprocess-policy.mjs";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -7,7 +7,7 @@ import { extractWorkItemReferences } from "./lib/work-item-reference.mjs";
 
 function sh(command, args) {
   try {
-    return execFileSync(command, args, {
+    return boundedExecFileSync(command, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 50 * 1024 * 1024,

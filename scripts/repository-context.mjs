@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { boundedExecFileSync } from "./lib/subprocess-policy.mjs";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 function run(command, args) {
   try {
-    return execFileSync(command, args, {
+    return boundedExecFileSync(command, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 20 * 1024 * 1024,
