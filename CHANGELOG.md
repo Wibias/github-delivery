@@ -2,6 +2,12 @@
 
 All notable changes to `github-delivery` are documented here.
 
+## [1.10.4] - 2026-12-06
+
+### Fixed
+
+- Stack inspection, open-work status and repository-context reads now reuse the bounded subprocess policy instead of calling raw `execFileSync`. On Windows, native Git and GitHub CLI executables are resolved without batch-shell fallback; argument boundaries, captured output and failure status are preserved. Added regression tests, including a real Windows PATH batch-shim test in the existing Windows CI job.
+
 ## [1.10.3] - 2026-11-30
 
 ### Changed

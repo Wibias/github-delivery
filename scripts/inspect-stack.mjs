@@ -7,14 +7,14 @@
  *   node scripts/inspect-stack.mjs --all
  * Default focus: current git branch if it is a PR head; else all non-trivial stacks.
  */
-import { execFileSync } from "node:child_process";
+import { boundedExecFileSync } from "./lib/subprocess-policy.mjs";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 
 function sh(cmd, args, opts = {}) {
   try {
-    return execFileSync(cmd, args, {
+    return boundedExecFileSync(cmd, args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 50 * 1024 * 1024,
@@ -48,7 +48,7 @@ function parseArgs(argv) {
 
 function currentBranch() {
   try {
-    return execFileSync("git", ["branch", "--show-current"], {
+    return boundedExecFileSync("git", ["branch", "--show-current"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     }).trim() || null;

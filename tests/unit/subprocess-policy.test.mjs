@@ -97,3 +97,12 @@ test("remaining GitHub and Git helper entrypoints do not fall back to raw spawnS
     assert.match(source, /boundedSpawnSync/, relative);
   }
 });
+
+
+test("read-only stack, work status and repository context use the shared bounded text reader", () => {
+  for (const relative of ["scripts/inspect-stack.mjs", "scripts/open-work-status.mjs", "scripts/repository-context.mjs"]) {
+    const source = readFileSync(new URL("../../" + relative, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /from\s+["']node:child_process["']/);
+    assert.match(source, /boundedExecFileSync\(/);
+  }
+});

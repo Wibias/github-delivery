@@ -191,3 +191,23 @@ export function boundedSpawnSync(
   }
   return result;
 }
+
+
+// Preserve the synchronous text-reader contract while applying the same
+// bounded native execution policy as the mutation and retry entrypoints.
+export function boundedExecFileSync(command, args = [], options = {}, dependencies) {
+  const result = boundedSpawnSync(command, args, { windowsHide: true, ...options }, dependencies);
+  if (result.error || result.status !== 0) {
+    const error = result.error ?? new Error(
+      "subprocess_failed:" + command + ":" + (result.status ?? result.signal ?? "unknown"),
+    );
+    Object.assign(error, {
+      status: result.status,
+      signal: result.signal,
+      stdout: result.stdout,
+      stderr: result.stderr,
+    });
+    throw error;
+  }
+  return result.stdout;
+}
