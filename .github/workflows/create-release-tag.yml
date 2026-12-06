@@ -96,6 +96,9 @@ jobs:
       - name: Run repository checks
         run: npm run check
 
+      - name: Audit locked publishing dependencies
+        run: npm audit --prefix .github/npm-publish --package-lock-only --include=dev --audit-level=moderate --registry=https://registry.npmjs.org
+
       - name: Build release subjects
         env:
           SOURCE_COMMIT: ${{ github.sha }}

@@ -79,3 +79,16 @@ test("npm publication remains fail-visible and resumable after GitHub publicatio
   assert.match(publisher, /npm_existing_version_integrity_missing/);
   assert.match(publisher, /npm_publish_verification_failed/);
 });
+
+
+test("release-only dependency audit fails closed before tag or publication writes", () => {
+  const audit = /npm audit --prefix \.github\/npm-publish --package-lock-only --include=dev --audit-level=moderate --registry=https:\/\/registry\.npmjs\.org/;
+  const tag = readFileSync(new URL("../../.github/workflows/create-release-tag.yml", import.meta.url), "utf8");
+  assert.match(tag, audit);
+  assert.ok(tag.search(audit) < tag.indexOf("- name: Create release tag"));
+  const publish = publishJobSource();
+  assert.match(publish, audit);
+  assert.ok(publish.search(audit) < publish.indexOf("- name: Install trusted-publishing npm CLI"));
+  assert.match(publish, /Install trusted-publishing npm CLI[\s\S]*node scripts\/verify-npm-publish-tree\.mjs[\s\S]*Publish or verify GitHub Release/);
+  assert.match(workflow.slice(0, workflow.indexOf("\n  authority_host:")), audit);
+});

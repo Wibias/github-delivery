@@ -95,3 +95,20 @@ node scripts/verify-live-repository-policy.mjs OWNER/REPO
 ```
 
 That command must use a token with repository admin. Default Actions `GITHUB_TOKEN` cannot see Admin ruleset bypass actors, so empty bypass lists from that identity are incomplete, not a pass. Scheduled Repository Policy CI and pushes to main stay fail-closed. Pull-request CI does not fail when that incomplete-attestation error is the only live gap, so a policy PR can land before `REPOSITORY_POLICY_TOKEN` is configured.
+
+## Publishing toolchain security
+
+The isolated `.github/npm-publish` npm CLI contains bundled dependencies. A version bump or overrides in the outer manifest are not evidence that the official npm tarball contains patched versions. Track https://github.com/npm/cli/pull/10405 (glob/minimatch) and https://github.com/npm/cli/issues/10404 (tar). As of 2026-12-06, npm 11.21.3 and 12.2.3 still contain the affected versions. Do not tag 1.10.4 until a compatible official patched release passes the audit.
+
+When a patched npm 12 release is available, check its Node engine range against the release runner, pin its exact version in `.github/npm-publish/package.json`, regenerate the lock with the official registry, and run in an unprivileged clean checkout:
+
+```sh
+npm audit --prefix .github/npm-publish --package-lock-only --include=dev --audit-level=moderate --registry=https://registry.npmjs.org
+npm ci --prefix .github/npm-publish --include=dev --allow-remote=all --ignore-scripts
+node scripts/verify-npm-publish-tree.mjs
+node .github/npm-publish/node_modules/npm/bin/npm-cli.js --version
+node .github/npm-publish/node_modules/npm/bin/npm-cli.js pack --json --ignore-scripts --dry-run
+npm run check
+```
+
+Confirm the packed file list and idempotent publishing contracts. The release workflow repeats the audit before installation and verifies the installed bundle before publishing either GitHub or npm artifacts. Do not treat an unavailable audit endpoint as a pass. Check Dependabot after the real lock update; do not dismiss unresolved advisories. OIDC publication itself remains subject to the existing protected release environment.
