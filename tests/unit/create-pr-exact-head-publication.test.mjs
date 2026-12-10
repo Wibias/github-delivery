@@ -1,3 +1,4 @@
+import { commentProof } from "../fixtures/comment-review-proof.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -45,7 +46,7 @@ const PLANNER = fileURLToPath(
 
 function hygienePasses() {
   return {
-    noComments: { status: "done", headSha: HEAD, recordedAt: 1 },
+    noComments: { status: "done", headSha: HEAD, recordedAt: 1, commentReview: commentProof({ headSha: HEAD, repo: REPO }) },
     simplify: { status: "done", headSha: HEAD, recordedAt: 1 },
   };
 }

@@ -2,10 +2,8 @@
 import { createHash } from "node:crypto";
 import {
   chmodSync,
-  closeSync,
   existsSync,
   lstatSync,
-  openSync,
   readFileSync,
   realpathSync,
   unlinkSync,
@@ -14,6 +12,7 @@ import {
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { isDirectInvocation } from "./lib/direct-invocation.mjs";
+import { writeNewJson } from "./lib/write-new-json.mjs";
 
 const SNAPSHOT_SCHEMA_VERSION = 1;
 const SNAPSHOT_KIND = "github-delivery/comment-review-snapshot";
@@ -83,17 +82,7 @@ function snapshotTargetOutsideRoot(root, snapshotPath) {
 
 function writePrivateSnapshot(root, path, value) {
   const target = snapshotTargetOutsideRoot(root, path);
-  const fd = openSync(target, "wx", 0o600);
-  try {
-    writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    chmodSync(target, 0o600);
-  } catch {
-    // Best effort on platforms/filesystems without POSIX mode semantics.
-  }
+  writeNewJson(target, value, { mode: 0o600 });
 }
 
 function validSnapshotEntry(entry) {
@@ -154,7 +143,7 @@ function entryState(root, entry) {
   return { ...scoped, changed: false, reason: null };
 }
 
-export function captureCommentReviewSnapshot({ root, files, snapshotPath } = {}) {
+export function captureCommentReviewSnapshot({ root, files, snapshotPath, scopeDigest } = {}) {
   const canonical = canonicalRoot(root);
   const paths = sortedUnique(files);
   if (paths.length === 0) throw new Error("comment_review_scope_files_required");
@@ -176,15 +165,23 @@ export function captureCommentReviewSnapshot({ root, files, snapshotPath } = {})
   writePrivateSnapshot(canonical, snapshotPath, {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
     kind: SNAPSHOT_KIND,
+    ...(scopeDigest ? { scopeDigest } : {}),
     root: canonical,
     files: entries,
   });
   return { fileCount: entries.length, totalBytes, files: entries.map((entry) => entry.path) };
 }
 
-export function verifyCommentReviewSnapshot({ root, snapshotPath } = {}) {
+export function verifyCommentReviewSnapshot({ root, snapshotPath, expectedFiles, scopeDigest } = {}) {
   const snapshot = snapshotWithPath(snapshotPath);
   const canonical = assertSnapshotRoot(root, snapshot);
+  if (scopeDigest && snapshot.scopeDigest !== scopeDigest) {
+    throw new Error("comment_review_snapshot_run_mismatch");
+  }
+  if (expectedFiles && JSON.stringify(sortedUnique(expectedFiles)) !==
+      JSON.stringify(snapshot.files.map(entry => entry.path).sort())) {
+    throw new Error("comment_review_snapshot_scope_mismatch");
+  }
   const changedFiles = snapshot.files
     .filter((entry) => entryState(canonical, entry).changed)
     .map((entry) => entry.path)

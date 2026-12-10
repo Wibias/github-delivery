@@ -1,4 +1,4 @@
-import { validateCommentReviewResult } from "../comment-review-result.mjs";
+import { validateCommentReviewProof } from "./comment-review-adjudication.mjs";
 
 const PASS_IDS = Object.freeze(["no-comments", "simplify"]);
 const OUTCOMES = new Set(["clean", "applied", "skipped"]);
@@ -13,9 +13,9 @@ function requiredString(value, code) {
   return text;
 }
 
-function validateNoComments(entry) {
+function validateNoComments(entry, proof, options) {
   const outcome = requiredString(entry?.outcome, "pre_open_hygiene_no_comments_outcome_required");
-  if (!OUTCOMES.has(outcome)) throw new Error("pre_open_hygiene_no_comments_outcome_invalid");
+  if (!["clean", "adjudicated", "skipped"].includes(outcome)) throw new Error("pre_open_hygiene_no_comments_outcome_invalid");
   const method = requiredString(entry?.method, "pre_open_hygiene_no_comments_method_required");
   if (outcome === "skipped") {
     if (method !== "opt-out" || !String(entry?.reason || "").trim()) {
@@ -32,6 +32,11 @@ function validateNoComments(entry) {
     if (entry?.workspaceVerified !== true) {
       throw new Error("pre_open_hygiene_no_comments_workspace_unverified");
     }
+  }
+  const expectedMethod = validateCommentReviewProof(proof, options);
+  const expectedOutcome = expectedMethod === "comment-inspector" ? "clean" : "adjudicated";
+  if (method !== expectedMethod || outcome !== expectedOutcome) {
+    throw new Error("pre_open_hygiene_no_comments_method_mismatch");
   }
   return {
     outcome,
@@ -62,11 +67,12 @@ function validateSimplify(entry) {
   };
 }
 
-export function validatePreOpenHygieneEvidence(value, { headSha = null } = {}) {
-  if (!plainObject(value)) throw new Error("pre_open_hygiene_evidence_invalid");
-  if (value.schemaVersion !== 1 || value.kind !== "github-delivery/pre-open-hygiene-evidence") {
-    throw new Error("pre_open_hygiene_evidence_schema_invalid");
+export function validatePreOpenHygieneEvidence(value, options = {}) {
+  const { headSha } = options;
+  if (!plainObject(value) || value.kind !== "github-delivery/pre-open-hygiene-evidence") {
+    throw new Error("pre_open_hygiene_evidence_invalid");
   }
+  if (value.schemaVersion !== 2) throw new Error("pre_open_hygiene_original_receipt_required");
   const evidenceHead = requiredString(value.headSha, "pre_open_hygiene_head_required");
   if (headSha && evidenceHead.toLowerCase() !== String(headSha).toLowerCase()) {
     throw new Error("pre_open_hygiene_head_mismatch");
@@ -76,42 +82,26 @@ export function validatePreOpenHygieneEvidence(value, { headSha = null } = {}) {
     if (!plainObject(value.passes[id])) throw new Error(`pre_open_hygiene_${id.replaceAll("-", "_")}_missing`);
   }
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "github-delivery/pre-open-hygiene-evidence",
     headSha: evidenceHead,
+    commentReview: value.commentReview,
     passes: {
-      "no-comments": validateNoComments(value.passes["no-comments"]),
+      "no-comments": validateNoComments(value.passes["no-comments"], value.commentReview, { ...options, headSha: evidenceHead }),
       simplify: validateSimplify(value.passes.simplify),
     },
   };
 }
 
-/**
- * Convert the deterministic no-comments boundaries plus the simplify result into
- * the only hygiene-evidence shape accepted by the pre-open gate.
- *
- * A reviewer DELETE cannot be converted into a clean receipt: the parent must
- * apply the accepted change, revalidate the candidate, and rerun hygiene on the
- * new head. This keeps the builder from turning a finding into completion.
- *
- * Skipped passes are deliberately not accepted at this boundary. Until a host or
- * controller can supply provenance for the user's opt-out, caller-authored text
- * is not authoritative enough to bypass a publication hygiene pass.
- */
 export function buildPreOpenHygieneEvidence({
-  scope,
-  commentResult,
+  commentReview,
   guardVerification,
   simplify,
   headSha,
+  ...options
 } = {}) {
-  if (!plainObject(scope) || scope.schemaVersion !== 1 || scope.kind !== "github-delivery/comment-review-scope") {
-    throw new Error("pre_open_hygiene_comment_scope_invalid");
-  }
   const expectedHead = requiredString(headSha, "pre_open_hygiene_head_required");
-  if (scope.headRef && String(scope.headRef).toLowerCase() !== expectedHead.toLowerCase()) {
-    throw new Error("pre_open_hygiene_comment_scope_head_mismatch");
-  }
+  const method = validateCommentReviewProof(commentReview, { ...options, headSha: expectedHead });
   if (
     !plainObject(guardVerification) ||
     guardVerification.unchanged !== true ||
@@ -119,7 +109,7 @@ export function buildPreOpenHygieneEvidence({
   ) {
     throw new Error("pre_open_hygiene_comment_workspace_unverified");
   }
-  const scopedFileCount = Array.isArray(scope.files) ? scope.files.length : 0;
+  const scopedFileCount = commentReview.scope.files.length;
   if (
     Number.isInteger(guardVerification.fileCount) &&
     guardVerification.fileCount !== scopedFileCount
@@ -127,19 +117,15 @@ export function buildPreOpenHygieneEvidence({
     throw new Error("pre_open_hygiene_comment_guard_scope_mismatch");
   }
 
-  const validatedResult = validateCommentReviewResult(scope, commentResult);
-  if (validatedResult.deletionCount !== 0 || validatedResult.rootCauseFlags.length !== 0) {
-    throw new Error("pre_open_hygiene_no_comments_changes_pending");
-  }
-
-  const candidate = {
-    schemaVersion: 1,
+  return {
+    schemaVersion: 2,
     kind: "github-delivery/pre-open-hygiene-evidence",
     headSha: expectedHead,
+    commentReview,
     passes: {
       "no-comments": {
-        outcome: "clean",
-        method: "comment-inspector",
+        outcome: method === "comment-inspector" ? "clean" : "adjudicated",
+        method,
         scopeKind: "diff-added-lines",
         resultValid: true,
         workspaceVerified: true,
@@ -147,11 +133,10 @@ export function buildPreOpenHygieneEvidence({
       simplify: validateSimplify(simplify),
     },
   };
-  return validatePreOpenHygieneEvidence(candidate, { headSha: expectedHead });
 }
 
-export function preOpenHygieneReceipts(value, { headSha, now = Date.now } = {}) {
-  const evidence = validatePreOpenHygieneEvidence(value, { headSha });
+export function preOpenHygieneReceipts(value, { now = Date.now, ...options } = {}) {
+  const evidence = validatePreOpenHygieneEvidence(value, options);
   const recordedAt = now();
   return {
     noComments: {
@@ -160,6 +145,7 @@ export function preOpenHygieneReceipts(value, { headSha, now = Date.now } = {}) 
       source: "pre-open-gate",
       outcome: evidence.passes["no-comments"].outcome,
       method: evidence.passes["no-comments"].method,
+      commentReview: evidence.commentReview,
       recordedAt,
     },
     simplify: {

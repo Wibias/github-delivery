@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { commentReviewSourceLines, deriveCommentReviewScope } from "./lib/comment-review-candidate.mjs";
+import { withExclusiveInstallLock } from "./lib/install-lock.mjs";
 import { isDirectInvocation } from "./lib/direct-invocation.mjs";
 import {
   collectBranchReviewInput,
@@ -336,7 +338,7 @@ async function loadEvidence(evidenceFile) {
   return validated.evidence;
 }
 
-async function loadHygieneEvidence(hygieneFile, headSha) {
+async function loadHygieneEvidence(hygieneFile, { repo, baseSha, headSha }) {
   if (!hygieneFile) return null;
   const { readFileSync } = await import("node:fs");
   let parsed;
@@ -345,7 +347,16 @@ async function loadHygieneEvidence(hygieneFile, headSha) {
   } catch (error) {
     throw new Error(`--hygiene-file is not valid JSON: ${error?.message || error}`);
   }
-  return validatePreOpenHygieneEvidence(parsed, { headSha });
+  const identity = { repo, baseSha, headSha };
+  const evidence = validatePreOpenHygieneEvidence(parsed, identity);
+  const expectedScope = deriveCommentReviewScope(process.cwd(), {
+    repo, baseRef: baseSha, headRef: headSha, runId: evidence.commentReview.scope.runId,
+  });
+  return validatePreOpenHygieneEvidence(evidence, {
+    ...identity,
+    expectedScope,
+    sourceLine: commentReviewSourceLines(process.cwd(), headSha),
+  });
 }
 
 function checkpointReviewRefs({ checkpointPath, repo, baseRef, headRef, remote }) {
@@ -370,11 +381,23 @@ function checkpointReviewRefs({ checkpointPath, repo, baseRef, headRef, remote }
 function persistCheckpoint(checkpointPath, result, hygieneEvidence = null) {
   if (!checkpointPath) return;
   const checkpoint = resolve(checkpointPath);
+  return withExclusiveInstallLock(checkpoint + ".pre-open.lock", () => {
+    updateCheckpoint(checkpoint, result, hygieneEvidence);
+  });
+}
+
+function updateCheckpoint(checkpoint, result, hygieneEvidence) {
   const snapshot = readDeliveryWorkflowCheckpoint(checkpoint);
   if (snapshot.headSha && String(snapshot.headSha).toLowerCase() !== String(result.headRefOid || "").toLowerCase()) {
     throw new Error("pre_open_checkpoint_head_changed");
   }
   if (hygieneEvidence) {
+    const prior = snapshot.hygienePasses?.noComments?.commentReview;
+    const next = hygieneEvidence.commentReview;
+    if (prior?.scope?.headRef === result.headRefOid && prior.scope.baseRef === result.baseRefOid &&
+        (prior.scope.scopeDigest !== next.scope.scopeDigest || prior.originalDigest !== next.originalDigest)) {
+      throw new Error("pre_open_hygiene_original_receipt_changed");
+    }
     snapshot.hygienePasses = preOpenHygieneReceipts(hygieneEvidence, {
       headSha: result.headRefOid,
     });
@@ -420,7 +443,9 @@ async function main() {
   const input = collectBranchReviewInput(refs.base, refs.head);
   const plan = planReviewScope(input);
   const evidence = await loadEvidence(evidenceFile);
-  const hygieneEvidence = await loadHygieneEvidence(hygieneFile, input.headRefOid);
+  const hygieneEvidence = await loadHygieneEvidence(hygieneFile, {
+    repo, baseSha: input.baseRefOid, headSha: input.headRefOid,
+  });
   const result = report({
     repo,
     baseRef,

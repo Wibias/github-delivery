@@ -33,6 +33,38 @@ function validateClassification(scope, entry, seen) {
   return { path, line, disposition, reason };
 }
 
+function validateCoverage(scope, coverage, classifications) {
+  if (!Array.isArray(coverage) || coverage.length !== scope.files.length) {
+    throw new Error("comment_review_result_coverage_incomplete");
+  }
+  const byPath = new Map(coverage.map((entry) => [entry?.path, entry?.nonCommentRanges]));
+  const comments = new Map();
+  for (const { path, line } of classifications) {
+    if (!comments.has(path)) comments.set(path, []);
+    comments.get(path).push({ start: line, end: line });
+  }
+  for (const { path, addedRanges } of scope.files) {
+    const other = byPath.get(path);
+    if (!Array.isArray(other) || other.some((range) =>
+      !Number.isSafeInteger(range?.start) || !Number.isSafeInteger(range?.end) || range.start > range.end)) {
+      throw new Error("comment_review_result_coverage_incomplete");
+    }
+    const reported = [...other, ...(comments.get(path) || [])].sort((a, b) => a.start - b.start);
+    let index = 0;
+    for (const expected of addedRanges) {
+      let next = expected.start;
+      while (next <= expected.end) {
+        const range = reported[index++];
+        if (!range || range.start !== next || range.end > expected.end) {
+          throw new Error("comment_review_result_coverage_incomplete");
+        }
+        next = range.end + 1;
+      }
+    }
+    if (index !== reported.length) throw new Error("comment_review_result_coverage_incomplete");
+  }
+}
+
 export function validateCommentReviewResult(scope, value) {
   if (!plainObject(scope) || scope.kind !== "github-delivery/comment-review-scope") {
     throw new Error("comment_review_scope_invalid");
@@ -56,7 +88,12 @@ export function validateCommentReviewResult(scope, value) {
   const seen = new Set();
   const validated = classifications.map((entry) => validateClassification(scope, entry, seen));
 
+  if (scope.repo) {
+    validateCoverage(scope, value.coverage, validated);
+    if (!Array.isArray(value.rootCauseFlags)) throw new Error("comment_review_result_flags_required");
+  }
   const rootCauseFlags = Array.isArray(value.rootCauseFlags) ? value.rootCauseFlags : [];
+  const seenFlags = new Set();
   const flags = rootCauseFlags.map((flag) => {
     if (!plainObject(flag)) throw new Error("comment_review_result_flag_invalid");
     const path = requiredString(flag.path, "comment_review_result_flag_path_required");
@@ -68,10 +105,14 @@ export function validateCommentReviewResult(scope, value) {
       (entry) => entry.path === path && entry.line === line && entry.disposition === "DELETE",
     );
     if (!classification) throw new Error("comment_review_result_flag_without_delete");
+    const symbol = requiredString(flag.symbol, "comment_review_result_flag_symbol_required");
+    const id = JSON.stringify([path, line, symbol]);
+    if (seenFlags.has(id)) throw new Error("comment_review_result_duplicate_flag");
+    seenFlags.add(id);
     return {
       path,
       line,
-      symbol: requiredString(flag.symbol, "comment_review_result_flag_symbol_required"),
+      symbol,
       reason: requiredString(flag.reason, "comment_review_result_flag_reason_required"),
     };
   });

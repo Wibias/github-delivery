@@ -1,3 +1,4 @@
+import { commentProof } from "../fixtures/comment-review-proof.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -11,7 +12,8 @@ const HEAD = "b".repeat(40);
 
 function evidence(overrides = {}) {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    commentReview: commentProof(),
     kind: "github-delivery/pre-open-hygiene-evidence",
     headSha: HEAD,
     passes: {
@@ -43,6 +45,7 @@ test("validated hygiene evidence produces current-head checkpoint receipts", () 
       source: "pre-open-gate",
       outcome: "clean",
       method: "comment-inspector",
+      commentReview: commentProof(),
       recordedAt: 123,
     },
     simplify: {
@@ -89,4 +92,17 @@ test("remote branch head parser accepts one exact branch row and rejects ambigui
     () => parseRemoteBranchHead(`${sha}\trefs/heads/main\n${"b".repeat(40)}\trefs/heads/main\n`),
     /pre_open_remote_base_unresolved/,
   );
+});
+
+test("pre-open refuses legacy completion and inconsistent procedural review evidence", () => {
+  const legacy = evidence({ schemaVersion: 1 });
+  delete legacy.commentReview;
+  assert.throws(() => preOpenHygieneReceipts(legacy, { headSha: HEAD }), /original_receipt_required/);
+
+  const relabeled = evidence();
+  relabeled.passes["no-comments"].method = "comment-inspector-adjudicated";
+  assert.throws(() => validatePreOpenHygieneEvidence(relabeled, { headSha: HEAD }), /method_mismatch/);
+
+  const missing = evidence({ commentReview: undefined });
+  assert.throws(() => validatePreOpenHygieneEvidence(missing, { headSha: HEAD }), /bound_scope_invalid/);
 });
