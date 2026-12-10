@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   buildDistribution,
   compareDirectories,
   injectSkillMetadata,
 } from "../../scripts/lib/distribution.mjs";
+import { validatePolicyArchitecture } from "../../scripts/lib/policy-bundle.mjs";
+import { withoutDistributionMetadata } from "../../scripts/lib/skill-metadata.mjs";
 
 function fixtureRoot() {
   const root = mkdtempSync(join(tmpdir(), "github-delivery-dist-test-"));
@@ -42,6 +45,35 @@ test("injects Agent Skills metadata from package version", () => {
   assert.match(result, /version: "0\.1\.0"/);
   assert.match(result, /repository: "https:\/\/github\.com\/Wibias\/github-delivery"/);
   assert.equal((result.match(/^---$/gm) || []).length, 2);
+});
+
+test("the packaged skill passes the same policy budget as the source", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const out = mkdtempSync(join(tmpdir(), "github-delivery-budget-test-"));
+  try {
+    buildDistribution({ root, out, sourceCommit: "e".repeat(40) });
+    const packaged = validatePolicyArchitecture({ root: join(out, "github-delivery") });
+    assert.deepEqual(packaged.errors, []);
+    assert.equal(packaged.metrics.skillBytes, validatePolicyArchitecture({ root }).metrics.skillBytes);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("only the exact generated metadata is excluded from the skill budget", () => {
+  const source = "---\nname: github-delivery\ndescription: Merge PRs.\n---\n\nBody\n";
+  const packaged = injectSkillMetadata(source, { version: "0.1.0" });
+  assert.equal(withoutDistributionMetadata(packaged), source);
+  assert.equal(withoutDistributionMetadata(packaged.replaceAll("\n", "\r\n")), source);
+  for (const altered of [
+    source,
+    packaged.replace("license: MIT", "license: MIT plus extra text"),
+    packaged.replace("  author: Wibias", "  author: Wibias\n  note: extra"),
+    packaged.replace('version: "0.1.0"', 'version: "extra text"'),
+    packaged.replace("\n---\n\nBody", "\nnote: extra\n---\n\nBody"),
+  ]) {
+    assert.equal(withoutDistributionMetadata(altered), altered);
+  }
 });
 
 test("builds only runtime payload and normalizes text", () => {
