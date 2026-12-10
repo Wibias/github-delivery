@@ -57,7 +57,7 @@ exit `2` means the check itself failed. If explicitly requested publication is
 genuinely unavailable, record that hard blocker and deliver the complete
 verdict in chat; do not elevate the mutation mode to bypass the blocker.
 
-Same-head anti-noise (PR #1066) applies only on the authorized publication path:
+Same-head anti-noise applies only on the authorized publication path:
 when `planVerdictPublication` returns `reuse_same_head`, re-verify with
 `--allow-same-head-reuse --body-file <draft>` so exit `0` can report
 `reused: true` against the existing completed same-head verdict instead of

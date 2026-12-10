@@ -43,7 +43,7 @@ Attended `watch PR #N and merge it` still uses prepare-and-merge, not this loop.
 ## Targets
 
 - Default: one PR.
-- If the user lists **>3** PRs to watch/babysit: fan out with **subagents** (shared **Multi-PR fan-out**). ≤3 may stay in the parent.
+- When watching several PRs, give a PR its own subagent when its watch loop needs active fixing; PRs that only wait on CI or reviews can stay in the parent.
 
 ## Hard ordering (do not invert)
 
