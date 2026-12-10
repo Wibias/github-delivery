@@ -144,7 +144,7 @@ Before every attempted stop:
    - `gated`.
 7. If verdict publication is explicitly authorized, run the publication freshness gate, publish/reuse exactly one format-valid GitHub verdict, verify it, then mark `Deliver final verdict` complete. Otherwise deliver the same complete verdict in chat and mark `Deliver final verdict` complete without a GitHub mutation.
 8. When publication is authorized, run `scripts/verify-verdict-published.mjs` with the run ID and reviewed head and require `published: true` **and `format.valid: true`**. A verdict that fails the format gate (missing strict label, `### TLDR`, or `<details>` dropdown) is an incomplete authorized publication: repair the current-run comment with `edit_own_comment` and re-run the verifier until both fields pass.
-9. **Freshness gate before authorized publication** (PR #1108 lesson): re-check the review threads on the exact reviewed head immediately before posting. If any unresolved, non-outdated **bot-authored** thread is present (or landed after your evidence was gathered), do not publish yet — address or rebut those findings on the head first, then re-verify. Use `assessVerdictFreshness` from `scripts/lib/verdict-publication.mjs` (or run `scripts/review-threads.mjs --resolve-bot` when that mutation is authorized) to clear bot threads you already verified. A verdict published while a fresh bot review is actionable on the same head is stale.
+9. **Freshness gate before authorized publication**: re-check the review threads on the exact reviewed head immediately before posting. If any unresolved, non-outdated **bot-authored** thread is present (or landed after your evidence was gathered), do not publish yet — address or rebut those findings on the head first, then re-verify. Use `assessVerdictFreshness` from `scripts/lib/verdict-publication.mjs` (or run `scripts/review-threads.mjs --resolve-bot` when that mutation is authorized) to clear bot threads you already verified. A verdict published while a fresh bot review is actionable on the same head is stale.
 
 A blocker is input to the final verdict, not permission to skip it.
 
@@ -360,7 +360,7 @@ A normal full review runs **no-comments** then, after correctness work, **simpli
 
 - Default: one PR.
 - If the user lists several existing PRs: full-review **each** to the same bar; report a per-PR table when done. Do not abandon the batch because one PR is opinion-gated.
-- **>3 PRs:** fan out with **subagents** (shared **Multi-PR fan-out**) — one PR per subagent in parallel (chunk if rate-limited). Do not serialize 4+ in the parent.
+- **Several PRs:** each PR is independent work, and a full review is sizeable, so give each PR its own subagent and run them in parallel (chunk if rate-limited). The parent aggregates the per-PR table.
 
 ## Verdict labels (strict)
 

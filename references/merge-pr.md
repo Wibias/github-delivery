@@ -37,7 +37,7 @@ Read `references/mutation-modes.md` and `references/github-mutation-broker.md` b
 
 - Default: one PR.
 - Several PRs: run this entire workflow for each PR.
-- More than three PRs: fan out one target per subagent, but keep one mutation audit per PR.
+- Give a PR its own subagent when its merge preparation is sizeable (failing gates, conflicts, open threads); merge quick ones from the parent. Either way, keep one mutation audit per PR.
 - A stacked PR must hand off to `manage-stacked-prs` and merge bottom-up.
 
 ## Preflight

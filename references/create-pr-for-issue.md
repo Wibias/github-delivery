@@ -61,7 +61,7 @@ If `research-issue.md` produced the same verdict on the same development tip and
 
 ## B. Confirm scope
 
-Default to one cohesive PR. Split only for independently shippable concerns with separate validation/review boundaries or conflicting acceptance criteria. Batches over three issues use fan-out.
+Default to one cohesive PR. Split only for independently shippable concerns with separate validation/review boundaries or conflicting acceptance criteria. In a batch of issues, give an issue its own subagent when implementing it is sizeable; handle quick ones in the parent.
 
 ## C. Implement locally
 

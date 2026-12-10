@@ -40,7 +40,7 @@ On an unchanged development tip and unchanged authoritative issue conversation, 
 
 ## Per-issue checklist
 
-Run for **each** issue (batch in parallel when independent). If **>3** issues: fan out with **subagents** (shared **Multi-PR / multi-issue fan-out**) — one issue per subagent; parent aggregates the chat table.
+Run for **each** issue (batch in parallel when independent). Give an issue its own subagent when researching it is sizeable (reproduction, wide code search); handle quick ones in the parent. The parent aggregates the chat table.
 
 1. **Fetch** — title, body, labels, state, author, assignees, linked PRs, timeline.
 2. **Restate the claim** — one sentence: what exact bug/feature/ask is this? Separate reporter’s theory from observable symptom.
