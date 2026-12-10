@@ -77,7 +77,7 @@ Default to one cohesive PR. Split only for independently shippable concerns with
 After implementation and before push/open:
 
 ```text
-node <github-delivery>/scripts/pre-open-gate.mjs OWNER/REPO <base> <head> --checkpoint <workflow-checkpoint>
+node <github-delivery>/scripts/pre-open-gate.mjs OWNER/REPO <base> <head> --checkpoint <workflow-checkpoint> --hygiene-file <hygiene.json>
 ```
 
 - `ready`: continue.

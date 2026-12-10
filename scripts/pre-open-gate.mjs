@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { commentReviewSourceLines, deriveCommentReviewScope } from "./lib/comment-review-candidate.mjs";
+import { withExclusiveInstallLock } from "./lib/install-lock.mjs";
 import { isDirectInvocation } from "./lib/direct-invocation.mjs";
 import {
   collectBranchReviewInput,
@@ -380,6 +381,12 @@ function checkpointReviewRefs({ checkpointPath, repo, baseRef, headRef, remote }
 function persistCheckpoint(checkpointPath, result, hygieneEvidence = null) {
   if (!checkpointPath) return;
   const checkpoint = resolve(checkpointPath);
+  return withExclusiveInstallLock(checkpoint + ".pre-open.lock", () => {
+    updateCheckpoint(checkpoint, result, hygieneEvidence);
+  });
+}
+
+function updateCheckpoint(checkpoint, result, hygieneEvidence) {
   const snapshot = readDeliveryWorkflowCheckpoint(checkpoint);
   if (snapshot.headSha && String(snapshot.headSha).toLowerCase() !== String(result.headRefOid || "").toLowerCase()) {
     throw new Error("pre_open_checkpoint_head_changed");

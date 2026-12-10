@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import {
@@ -13,6 +13,7 @@ import {
 } from "./lib/comment-review-candidate.mjs";
 import { validateBoundCommentReviewScope } from "./lib/comment-review-adjudication.mjs";
 import { isDirectInvocation } from "./lib/direct-invocation.mjs";
+import { writeNewJson } from "./lib/write-new-json.mjs";
 import {
   buildPreOpenHygieneEvidence,
   validatePreOpenHygieneEvidence,
@@ -47,8 +48,13 @@ function readJson(path, label) {
   }
 }
 
-function writeJson(path, value) {
-  writeFileSync(resolve(path), `${JSON.stringify(value, null, 2)}\n`, "utf8");
+function cleanSnapshot(snapshotPath) {
+  try {
+    discardCommentReviewSnapshot({ snapshotPath });
+    return null;
+  } catch (error) {
+    return { snapshotPath: resolve(snapshotPath), reason: error.code || error.message };
+  }
 }
 
 function prepare(argv) {
@@ -64,11 +70,16 @@ function prepare(argv) {
   validateBoundCommentReviewScope(scope);
   const files = scope.files.map((entry) => entry.path);
   assertCommentReviewCheckout(root, scope);
-  writeJson(scopePath, scope);
-
   const snapshot = files.length
     ? captureCommentReviewSnapshot({ root, files, snapshotPath, scopeDigest: scope.scopeDigest })
     : { fileCount: 0, totalBytes: 0, files: [] };
+  try {
+    writeNewJson(scopePath, scope);
+  } catch (error) {
+    const cleanup = files.length ? cleanSnapshot(snapshotPath) : null;
+    if (cleanup) process.emitWarning("Snapshot cleanup pending: " + JSON.stringify(cleanup));
+    throw error;
+  }
   return {
     schemaVersion: 1,
     kind: "github-delivery/create-pr-hygiene-prepare",
@@ -127,11 +138,12 @@ function finalize(argv) {
     simplify: readJson(simplifyPath, "simplify_result"),
     headSha: head,
   });
-  writeFileSync(resolve(outputPath), JSON.stringify(evidence, null, 2) + "\n", { encoding: "utf8", flag: "wx" });
-  if (scopedFiles.length) discardCommentReviewSnapshot({ snapshotPath });
+  writeNewJson(outputPath, evidence);
+  const snapshotCleanupPending = scopedFiles.length ? cleanSnapshot(snapshotPath) : null;
   return {
     schemaVersion: 1,
     kind: "github-delivery/create-pr-hygiene-finalize",
+    ...(snapshotCleanupPending ? { snapshotCleanupPending } : {}),
     outputPath: resolve(outputPath),
     headSha: evidence.headSha,
     passes: evidence.passes,
@@ -158,7 +170,7 @@ function skipNoComments(argv) {
       simplify: readJson(simplifyPath, "simplify_result"),
     },
   }, { headSha: head });
-  writeJson(outputPath, evidence);
+  writeNewJson(outputPath, evidence);
   return {
     schemaVersion: 1,
     kind: "github-delivery/create-pr-hygiene-skip-no-comments",

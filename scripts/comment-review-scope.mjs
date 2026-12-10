@@ -83,9 +83,10 @@ export function parseCommentReviewScopePatch(
       newRemaining = Number(hunk[3] ?? 1);
       continue;
     }
-    if (!current || nextLine === null || line.startsWith("\\ No newline")) continue;
+    if (nextLine === null || line.startsWith("\\ No newline")) continue;
     if (line.startsWith("+") && newRemaining > 0) {
-      appendLine(current, nextLine++);
+      if (current) appendLine(current, nextLine);
+      nextLine += 1;
       newRemaining -= 1;
     } else if (line.startsWith("-") && oldRemaining > 0) {
       oldRemaining -= 1;

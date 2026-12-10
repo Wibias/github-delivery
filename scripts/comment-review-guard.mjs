@@ -2,10 +2,8 @@
 import { createHash } from "node:crypto";
 import {
   chmodSync,
-  closeSync,
   existsSync,
   lstatSync,
-  openSync,
   readFileSync,
   realpathSync,
   unlinkSync,
@@ -14,6 +12,7 @@ import {
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { isDirectInvocation } from "./lib/direct-invocation.mjs";
+import { writeNewJson } from "./lib/write-new-json.mjs";
 
 const SNAPSHOT_SCHEMA_VERSION = 1;
 const SNAPSHOT_KIND = "github-delivery/comment-review-snapshot";
@@ -83,17 +82,7 @@ function snapshotTargetOutsideRoot(root, snapshotPath) {
 
 function writePrivateSnapshot(root, path, value) {
   const target = snapshotTargetOutsideRoot(root, path);
-  const fd = openSync(target, "wx", 0o600);
-  try {
-    writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    chmodSync(target, 0o600);
-  } catch {
-    // Best effort on platforms/filesystems without POSIX mode semantics.
-  }
+  writeNewJson(target, value, { mode: 0o600 });
 }
 
 function validSnapshotEntry(entry) {
