@@ -15,8 +15,7 @@ All notable changes to `github-delivery` are documented here.
 
 ### Security
 
-- Audit the locked publishing toolchain at moderate severity or higher before creating a release tag, validating a release, or installing the publishing CLI. Check the installed npm, tar, glob and minimatch versions against the audited lock before publication.
-- Release remains blocked pending an official npm CLI release with remediated bundled dependencies. The existing npm 11.21.2 lock remains unchanged; no advisory is suppressed or claimed fixed.
+- Allow GitHub-only releases of attested skill and Windows authority assets without installing the isolated npm publisher. npm publishing still requires a passing moderate-or-higher audit and verification of the installed npm, tar, glob and minimatch versions. The existing npm lock remains unchanged; no advisory is suppressed.
 
 ## [1.10.3] - 2026-11-30
 

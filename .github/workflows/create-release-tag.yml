@@ -2,6 +2,11 @@ name: Create Release Tag
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: Also publish to npm (requires a clean publishing-toolchain audit)
+        type: boolean
+        default: true
 
 concurrency:
   group: create-release-tag
@@ -97,6 +102,7 @@ jobs:
         run: npm run check
 
       - name: Audit locked publishing dependencies
+        if: inputs.publish_npm
         run: npm audit --prefix .github/npm-publish --package-lock-only --include=dev --audit-level=moderate --registry=https://registry.npmjs.org
 
       - name: Build release subjects
@@ -183,7 +189,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: >-
-          gh api --method POST
-          "repos/${RELEASE_REPOSITORY}/actions/workflows/release.yml/dispatches"
-          -f ref="${RELEASE_TAG}"
+          PUBLISH_NPM: ${{ inputs.publish_npm }}
+        run: |
+          set -euo pipefail
+          jq -n --arg ref "${RELEASE_TAG}" --argjson publish_npm "${PUBLISH_NPM}" \
+            '{ref: $ref, inputs: {publish_npm: $publish_npm}}' |
+            gh api --method POST \
+              "repos/${RELEASE_REPOSITORY}/actions/workflows/release.yml/dispatches" --input -
