@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -7,17 +8,19 @@ import {
   discardCommentReviewSnapshot,
   verifyCommentReviewSnapshot,
 } from "./comment-review-guard.mjs";
-import { parseCommentReviewScopePatch } from "./comment-review-scope.mjs";
+import {
+  assertCommentReviewCheckout, commentReviewSourceLines, deriveCommentReviewScope,
+} from "./lib/comment-review-candidate.mjs";
+import { validateBoundCommentReviewScope } from "./lib/comment-review-adjudication.mjs";
 import { isDirectInvocation } from "./lib/direct-invocation.mjs";
 import {
   buildPreOpenHygieneEvidence,
   validatePreOpenHygieneEvidence,
 } from "./lib/pre-open-hygiene-evidence.mjs";
-import { boundedSpawnSync } from "./lib/subprocess-policy.mjs";
 
 const USAGE = `Usage:
-  node scripts/create-pr-hygiene.mjs prepare --root ROOT --base REF --head REF --scope FILE --snapshot FILE
-  node scripts/create-pr-hygiene.mjs finalize --root ROOT --head SHA --scope FILE --snapshot FILE --result FILE --simplify FILE --output FILE
+  node scripts/create-pr-hygiene.mjs prepare --root ROOT --repo OWNER/REPO --base REF --head REF --scope FILE --snapshot FILE
+  node scripts/create-pr-hygiene.mjs finalize --root ROOT --repo OWNER/REPO --base REF --head SHA --scope FILE --snapshot FILE --result FILE --original-digest DIGEST --author-context ID --inspector-context ID [--resolution FILE --adjudicator-context ID] --simplify FILE --output FILE
   node scripts/create-pr-hygiene.mjs skip-no-comments --head SHA --reason TEXT --simplify FILE --output FILE`;
 
 function takeOption(argv, name, { required = true } = {}) {
@@ -48,39 +51,23 @@ function writeJson(path, value) {
   writeFileSync(resolve(path), `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
-function candidatePatch(root, base, head) {
-  const result = boundedSpawnSync(
-    "git",
-    ["-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color", "--unified=0", `${base}...${head}`],
-    {
-      cwd: resolve(root),
-      encoding: "utf8",
-      maxBuffer: 50 * 1024 * 1024,
-    },
-  );
-  if (result.status !== 0) {
-    throw new Error(String(result.stderr || result.stdout || "git diff failed").trim());
-  }
-  return String(result.stdout || "");
-}
-
 function prepare(argv) {
   const root = takeOption(argv, "--root");
+  const repo = takeOption(argv, "--repo");
   const base = takeOption(argv, "--base");
   const head = takeOption(argv, "--head");
   const scopePath = takeOption(argv, "--scope");
   const snapshotPath = takeOption(argv, "--snapshot");
   assertNoUnknown(argv);
 
-  const scope = parseCommentReviewScopePatch(candidatePatch(root, base, head), {
-    baseRef: base,
-    headRef: head,
-  });
+  const scope = deriveCommentReviewScope(root, { repo, baseRef: base, headRef: head, runId: randomUUID() });
+  validateBoundCommentReviewScope(scope);
+  const files = scope.files.map((entry) => entry.path);
+  assertCommentReviewCheckout(root, scope);
   writeJson(scopePath, scope);
 
-  const files = scope.files.map((entry) => entry.path);
   const snapshot = files.length
-    ? captureCommentReviewSnapshot({ root, files, snapshotPath })
+    ? captureCommentReviewSnapshot({ root, files, snapshotPath, scopeDigest: scope.scopeDigest })
     : { fileCount: 0, totalBytes: 0, files: [] };
   return {
     schemaVersion: 1,
@@ -95,35 +82,53 @@ function prepare(argv) {
 
 function finalize(argv) {
   const root = takeOption(argv, "--root");
+  const repo = takeOption(argv, "--repo");
+  const base = takeOption(argv, "--base");
   const head = takeOption(argv, "--head");
   const scopePath = takeOption(argv, "--scope");
   const snapshotPath = takeOption(argv, "--snapshot");
   const resultPath = takeOption(argv, "--result");
+  const originalDigest = takeOption(argv, "--original-digest");
+  const authorContext = takeOption(argv, "--author-context");
+  const inspectorContext = takeOption(argv, "--inspector-context");
+  const adjudicatorContext = takeOption(argv, "--adjudicator-context", { required: false });
+  const resolutionPath = takeOption(argv, "--resolution", { required: false });
   const simplifyPath = takeOption(argv, "--simplify");
   const outputPath = takeOption(argv, "--output");
   assertNoUnknown(argv);
-
-  const scope = readJson(scopePath, "comment_review_scope");
-  const scopedFiles = Array.isArray(scope?.files) ? scope.files : [];
+  const scope = validateBoundCommentReviewScope(readJson(scopePath, "comment_review_scope"), { repo, headSha: head });
+  const expectedScope = deriveCommentReviewScope(root, { repo, baseRef: base, headRef: head, runId: scope.runId });
+  validateBoundCommentReviewScope(scope, { expectedScope });
+  const scopedFiles = scope.files;
   let guardVerification;
   if (scopedFiles.length === 0) {
     guardVerification = { unchanged: true, changedFiles: [], fileCount: 0 };
   } else {
-    guardVerification = verifyCommentReviewSnapshot({ root, snapshotPath });
+    guardVerification = verifyCommentReviewSnapshot({
+      root, snapshotPath, scopeDigest: scope.scopeDigest, expectedFiles: scopedFiles.map(({ path }) => path),
+    });
     if (!guardVerification.unchanged) {
       throw new Error("comment_review_guard_changed_restore_required");
     }
-    discardCommentReviewSnapshot({ snapshotPath });
   }
 
+  assertCommentReviewCheckout(root, scope);
+  const original = readFileSync(resolve(resultPath));
+  const decoded = original.toString("utf8");
+  if (!Buffer.from(decoded).equals(original)) throw new Error("comment_review_original_invalid_utf8");
   const evidence = buildPreOpenHygieneEvidence({
-    scope,
-    commentResult: readJson(resultPath, "comment_review_result"),
+    commentReview: {
+      scope, original: decoded, originalDigest, authorContext, inspectorContext, adjudicatorContext,
+      resolution: resolutionPath ? readJson(resolutionPath, "comment_review_adjudication") : null,
+    },
+    expectedScope,
+    sourceLine: commentReviewSourceLines(root, head),
     guardVerification,
     simplify: readJson(simplifyPath, "simplify_result"),
     headSha: head,
   });
-  writeJson(outputPath, evidence);
+  writeFileSync(resolve(outputPath), JSON.stringify(evidence, null, 2) + "\n", { encoding: "utf8", flag: "wx" });
+  if (scopedFiles.length) discardCommentReviewSnapshot({ snapshotPath });
   return {
     schemaVersion: 1,
     kind: "github-delivery/create-pr-hygiene-finalize",
@@ -141,7 +146,7 @@ function skipNoComments(argv) {
   assertNoUnknown(argv);
 
   const evidence = validatePreOpenHygieneEvidence({
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "github-delivery/pre-open-hygiene-evidence",
     headSha: head,
     passes: {

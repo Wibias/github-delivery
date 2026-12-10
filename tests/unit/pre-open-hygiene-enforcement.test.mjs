@@ -1,3 +1,4 @@
+import { commentProof } from "../fixtures/comment-review-proof.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -26,7 +27,7 @@ function readyGate() {
 
 function hygienePasses(headSha = HEAD) {
   return {
-    noComments: { status: "done", headSha, recordedAt: 1 },
+    noComments: { status: "done", headSha, recordedAt: 1, commentReview: commentProof({ headSha }) },
     simplify: { status: "done", headSha, recordedAt: 1 },
   };
 }
@@ -74,4 +75,13 @@ test("changing the candidate head invalidates completed hygiene receipts", () =>
     () => current.transition("OPEN_PR"),
     /pre_open_hygiene_no_comments_stale/,
   );
+});
+
+test("a checkpoint no longer completes hygiene with legacy clean flags", () => {
+  const current = controller({ hygiene: true });
+  current.recordPreOpenGate(readyGate());
+  const snapshot = current.snapshot();
+  delete snapshot.hygienePasses.noComments.commentReview;
+  const legacy = createDeliveryWorkflowController({ snapshot });
+  assert.throws(() => legacy.transition("OPEN_PR"), /original_receipt_required/);
 });

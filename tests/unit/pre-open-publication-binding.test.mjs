@@ -1,3 +1,4 @@
+import { commentProof } from "../fixtures/comment-review-proof.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,9 +61,9 @@ function controller(startPhase = "PREOPEN_GATE") {
   });
 }
 
-function hygienePasses(headSha = HEAD) {
+function hygienePasses(headSha = HEAD, baseSha = BASE) {
   return {
-    noComments: { status: "done", headSha, recordedAt: 1 },
+    noComments: { status: "done", headSha, recordedAt: 1, commentReview: commentProof({ headSha, baseSha }) },
     simplify: { status: "done", headSha, recordedAt: 1 },
   };
 }
@@ -70,7 +71,7 @@ function hygienePasses(headSha = HEAD) {
 function completeHygiene(current) {
   const snapshot = current.snapshot();
   return createDeliveryWorkflowController({
-    snapshot: { ...snapshot, hygienePasses: hygienePasses(snapshot.headSha) },
+    snapshot: { ...snapshot, hygienePasses: hygienePasses(snapshot.headSha, snapshot.baseSha) },
     graph: snapshot.graph,
   });
 }

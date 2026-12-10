@@ -70,7 +70,7 @@ Default to one cohesive PR. Split only for independently shippable concerns with
 3. Follow required consumers; for broad migrations or deterministic sweeps apply `references/change-execution.md`.
 4. Run focused tests/typecheck/build/repro and repository-local checks as applicable.
 5. Require a non-empty base-to-head diff containing only intended work. If no change is needed, return to the matching preflight outcome.
-6. Hygiene: use canonical helpers for both passes. Caller text cannot opt out or supply trusted skip provenance. Until controller/host-owned user intent can prove a skip, run `references/no-comments.md` and `references/simplify-pr.md`; skipped results fail closed.
+6. Hygiene: use the canonical [create-PR hygiene procedure](create-pr-from-local-work.md#workflow) for both passes, using this issue workflow’s exact base and candidate head. The existing pre-open step consumes the original-bound hygiene evidence. Caller text cannot opt out or supply trusted skip provenance. Until controller/host-owned user intent can prove a skip, run `references/no-comments.md` and `references/simplify-pr.md`; skipped results fail closed.
 
 ## D. Pre-open bug + security gate
 

@@ -1,3 +1,4 @@
+import { commentProof } from "../fixtures/comment-review-proof.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,7 +76,7 @@ function createCheckpoint() {
       fileCount: 1,
     },
     hygienePasses: {
-      noComments: { status: "done", headSha: HEAD },
+      noComments: { status: "done", headSha: HEAD, commentReview: commentProof({ headSha: HEAD }) },
       simplify: { status: "done", headSha: HEAD },
     },
     startPhase: "OPEN_PR",

@@ -60,33 +60,39 @@ function appendLine(file, line) {
 
 export function parseCommentReviewScopePatch(
   patch,
-  { baseRef = null, headRef = null, runId = null } = {},
+  { repo = null, baseRef = null, headRef = null, runId = null } = {},
 ) {
   const files = [];
   let current = null;
   let nextLine = null;
+  let oldRemaining = 0;
+  let newRemaining = 0;
 
   for (const line of String(patch || "").split(/\r?\n/)) {
-    if (line.startsWith("+++ ")) {
-      const path = decodePatchPath(line.slice(4));
+    if (oldRemaining === 0 && newRemaining === 0 && line.startsWith("+++ ")) {
+      const path = decodePatchPath(line.slice(4).replace(/\t$/, ""));
       current = path ? { path, addedRanges: [] } : null;
       if (current) files.push(current);
       nextLine = null;
       continue;
     }
-    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
+    const hunk = line.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (hunk) {
-      nextLine = Number(hunk[1]);
+      oldRemaining = Number(hunk[1] ?? 1);
+      nextLine = Number(hunk[2]);
+      newRemaining = Number(hunk[3] ?? 1);
       continue;
     }
     if (!current || nextLine === null || line.startsWith("\\ No newline")) continue;
-    if (line.startsWith("+") && !line.startsWith("+++")) {
-      appendLine(current, nextLine);
+    if (line.startsWith("+") && newRemaining > 0) {
+      appendLine(current, nextLine++);
+      newRemaining -= 1;
+    } else if (line.startsWith("-") && oldRemaining > 0) {
+      oldRemaining -= 1;
+    } else if (line.startsWith(" ") && oldRemaining > 0 && newRemaining > 0) {
       nextLine += 1;
-    } else if (line.startsWith("-") && !line.startsWith("---")) {
-      continue;
-    } else {
-      nextLine += 1;
+      oldRemaining -= 1;
+      newRemaining -= 1;
     }
   }
 
@@ -94,15 +100,18 @@ export function parseCommentReviewScopePatch(
   const core = {
     schemaVersion: 1,
     kind: "github-delivery/comment-review-scope",
+    ...(repo ? { repo: String(repo).toLowerCase() } : {}),
     baseRef: baseRef ? String(baseRef) : null,
     headRef: headRef ? String(headRef) : null,
     ...(runId ? { runId: String(runId) } : {}),
     files: scopedFiles,
   };
-  const digest = createHash("sha256")
-    .update(JSON.stringify(core), "utf8")
-    .digest("hex");
-  return { ...core, scopeDigest: `sha256:${digest}` };
+  return { ...core, scopeDigest: commentReviewScopeDigest(core) };
+}
+
+export function commentReviewScopeDigest({ schemaVersion, kind, repo, baseRef, headRef, runId, files }) {
+  const core = { schemaVersion, kind, ...(repo ? { repo } : {}), baseRef, headRef, ...(runId ? { runId } : {}), files };
+  return `sha256:${createHash("sha256").update(JSON.stringify(core), "utf8").digest("hex")}`;
 }
 
 export function lineInCommentReviewScope(scope, path, line) {

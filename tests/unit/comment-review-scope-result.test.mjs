@@ -113,3 +113,15 @@ test("final comment result rejects pre-existing lines, duplicate classifications
     /comment_review_result_flag_without_delete/,
   );
 });
+
+test("added text resembling a patch header stays in the scope of its own file", () => {
+  const scope = parseCommentReviewScopePatch([
+    "+++ b/space name.txt\t", "@@ -1 +1,2 @@",
+    "--- text", "+++ not-a-header", "+// another added line", "",
+    "+++ b/next.txt", "@@ -0,0 +1 @@", "+next", "",
+  ].join("\n"));
+  assert.deepEqual(scope.files, [
+    { path: "space name.txt", addedRanges: [{ start: 1, end: 2 }] },
+    { path: "next.txt", addedRanges: [{ start: 1, end: 1 }] },
+  ]);
+});

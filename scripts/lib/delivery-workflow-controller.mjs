@@ -6,6 +6,7 @@ import {
   normalizeCreatePrPublicationPlanLock,
   normalizeCreatePrPublicationReceipts,
 } from "./create-pr-publication-state.mjs";
+import { validateCommentReviewProof } from "./comment-review-adjudication.mjs";
 import { createEvidenceRegistry } from "./watchdog-evidence-registry.mjs";
 
 const DEFAULT_BUDGETS = Object.freeze({
@@ -133,11 +134,12 @@ function normalizePreOpenGate(value) {
   };
 }
 
-function normalizeHygienePass(value) {
+function normalizeHygienePass(value, preserveCommentReview = false) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   if (value.status !== "done") return null;
   return {
     status: "done",
+    ...(preserveCommentReview && value.commentReview ? { commentReview: value.commentReview } : {}),
     headSha: value.headSha ? String(value.headSha) : null,
     recordedAt: Number.isFinite(value.recordedAt) ? value.recordedAt : null,
   };
@@ -146,7 +148,7 @@ function normalizeHygienePass(value) {
 function normalizeHygienePasses(value) {
   const input = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   return {
-    noComments: normalizeHygienePass(input.noComments),
+    noComments: normalizeHygienePass(input.noComments, true),
     simplify: normalizeHygienePass(input.simplify),
   };
 }
@@ -198,6 +200,13 @@ export function assertPreOpenHygieneEvidence(snapshot, request = null) {
       throw new Error(`pre_open_hygiene_${pass.key === "noComments" ? "no_comments" : pass.key}_stale`);
     }
   }
+  if (!passes.noComments.commentReview) throw new Error("pre_open_hygiene_original_receipt_required");
+  if (!snapshot?.repo || !snapshot?.baseSha || !snapshot?.headSha) {
+    throw new Error("comment_review_bound_scope_invalid");
+  }
+  validateCommentReviewProof(passes.noComments.commentReview, {
+    repo: snapshot.repo, baseSha: snapshot.baseSha, headSha: snapshot.headSha,
+  });
   return structuredClone(passes);
 }
 

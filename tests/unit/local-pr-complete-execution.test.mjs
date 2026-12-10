@@ -1,3 +1,4 @@
+import { commentProof } from "../fixtures/comment-review-proof.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -162,35 +163,19 @@ test("per-requirement evidence fails when a required semantic ID is absent", () 
 
 test("hygiene finalization derives head-bound evidence only from validated result and unchanged bytes", () => {
   assert.equal(typeof hygieneEvidence.buildPreOpenHygieneEvidence, "function");
-  const scope = {
-    schemaVersion: 1,
-    kind: "github-delivery/comment-review-scope",
-    baseRef: "base",
-    headRef: HEAD,
-    files: [{ path: "src/ui.ts", addedRanges: [{ start: 10, end: 12 }] }],
-    scopeDigest: `sha256:${"c".repeat(64)}`,
-  };
-  const result = {
-    schemaVersion: 1,
-    kind: "github-delivery/comment-review-result",
-    scopeDigest: scope.scopeDigest,
-    classifications: [
-      { path: "src/ui.ts", line: 10, disposition: "KEEP", reason: "public API contract" },
-    ],
-    rootCauseFlags: [],
-  };
+  const commentReview = commentProof({ headSha: HEAD });
   const output = hygieneEvidence.buildPreOpenHygieneEvidence({
-    scope,
-    commentResult: result,
+    commentReview,
     guardVerification: { unchanged: true, changedFiles: [], fileCount: 1 },
     simplify: { outcome: "clean", method: "simplify-pass", validationPassed: true },
     headSha: HEAD,
   });
 
   assert.deepEqual(output, {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "github-delivery/pre-open-hygiene-evidence",
     headSha: HEAD,
+    commentReview,
     passes: {
       "no-comments": {
         outcome: "clean",

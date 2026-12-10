@@ -154,7 +154,7 @@ function entryState(root, entry) {
   return { ...scoped, changed: false, reason: null };
 }
 
-export function captureCommentReviewSnapshot({ root, files, snapshotPath } = {}) {
+export function captureCommentReviewSnapshot({ root, files, snapshotPath, scopeDigest } = {}) {
   const canonical = canonicalRoot(root);
   const paths = sortedUnique(files);
   if (paths.length === 0) throw new Error("comment_review_scope_files_required");
@@ -176,15 +176,23 @@ export function captureCommentReviewSnapshot({ root, files, snapshotPath } = {})
   writePrivateSnapshot(canonical, snapshotPath, {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
     kind: SNAPSHOT_KIND,
+    ...(scopeDigest ? { scopeDigest } : {}),
     root: canonical,
     files: entries,
   });
   return { fileCount: entries.length, totalBytes, files: entries.map((entry) => entry.path) };
 }
 
-export function verifyCommentReviewSnapshot({ root, snapshotPath } = {}) {
+export function verifyCommentReviewSnapshot({ root, snapshotPath, expectedFiles, scopeDigest } = {}) {
   const snapshot = snapshotWithPath(snapshotPath);
   const canonical = assertSnapshotRoot(root, snapshot);
+  if (scopeDigest && snapshot.scopeDigest !== scopeDigest) {
+    throw new Error("comment_review_snapshot_run_mismatch");
+  }
+  if (expectedFiles && JSON.stringify(sortedUnique(expectedFiles)) !==
+      JSON.stringify(snapshot.files.map(entry => entry.path).sort())) {
+    throw new Error("comment_review_snapshot_scope_mismatch");
+  }
   const changedFiles = snapshot.files
     .filter((entry) => entryState(canonical, entry).changed)
     .map((entry) => entry.path)
