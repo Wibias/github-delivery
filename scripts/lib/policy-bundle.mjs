@@ -6,6 +6,8 @@ import {
 } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 
+import { withoutDistributionMetadata } from "./skill-metadata.mjs";
+
 const MODULE_BLOCK_RE = /<!-- policy-modules:start -->([\s\S]*?)<!-- policy-modules:end -->/i;
 const DEPENDENCY_BLOCK_RE = /<!-- policy-dependencies:start -->([\s\S]*?)<!-- policy-dependencies:end -->/i;
 const RULE_DEFINITION_RE = /^###\s+(GD-[A-Z]+-\d{3})\s+—\s+.+$/gm;
@@ -328,7 +330,7 @@ export function validatePolicyArchitecture({
     }
   }
 
-  const skillBytes = bytes(skill);
+  const skillBytes = bytes(withoutDistributionMetadata(skill));
   const kernelBytes = bytes(kernel);
   const universalBytes = skillBytes + kernelBytes;
   const skillReduction = baselineSkillBytes > 0 ? 1 - skillBytes / baselineSkillBytes : 0;

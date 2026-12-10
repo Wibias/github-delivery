@@ -2,6 +2,12 @@
 
 All notable changes to `github-delivery` are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- `policy-bundle --validate` no longer fails in released copies. Packaging adds license, compatibility and version metadata to `SKILL.md`, and the validator counted it toward the authored size budget. Only that exact generated block is now excluded; the limits are unchanged. Added a regression test against the built package.
+
 ## [1.10.4] - 2026-12-06
 
 ### Changed

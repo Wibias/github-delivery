@@ -45,6 +45,7 @@ const REQUIRED_RUNTIME = new Set([
   "scripts/lib/installation-backups.mjs",
   "scripts/lib/local-ci-evidence.mjs",
   "scripts/lib/release-path-identity.mjs",
+  "scripts/lib/skill-metadata.mjs",
   "scripts/lib/release-self-update.mjs",
   "scripts/lib/subprocess-policy.mjs",
   "scripts/lib/release-zip.mjs",
