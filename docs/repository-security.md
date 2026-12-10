@@ -98,7 +98,9 @@ That command must use a token with repository admin. Default Actions `GITHUB_TOK
 
 ## Publishing toolchain security
 
-The isolated `.github/npm-publish` npm CLI contains bundled dependencies. A version bump or overrides in the outer manifest are not evidence that the official npm tarball contains patched versions. Track https://github.com/npm/cli/pull/10405 (glob/minimatch) and https://github.com/npm/cli/issues/10404 (tar). As of 2026-12-06, npm 11.21.3 and 12.2.3 still contain the affected versions. Do not tag 1.10.4 until a compatible official patched release passes the audit.
+GitHub Releases and npm are separate distribution channels. In **Create Release Tag**, set `publish_npm=false` to publish only the attested GitHub assets (including the updater and Windows authority host). This retains the tagged-source checks, repository tests, checksums, SBOM, attestations and protected `release` environment. It does not install or run the isolated npm publisher. Leave the input at its default `true` for both channels. A matching tag pushed directly also requests both channels. For an existing tag, dispatch **Release** on that tag with the desired input. If npm is requested, its job must succeed for both channels to be complete; a failed npm job does not roll back an already verified GitHub Release.
+
+The isolated `.github/npm-publish` CLI contains bundled dependencies. The outer manifest cannot make an official npm bundle safe by overriding its dependency declarations. Track [glob/minimatch](https://github.com/npm/cli/pull/10405) and [tar](https://github.com/npm/cli/issues/10404). Use the GitHub-only path while the npm publisher fails its audit. Do not retag an existing GitHub Release to pick up a repaired publisher; ship the repaired lock in a new version.
 
 When a patched npm 12 release is available, check its Node engine range against the release runner, pin its exact version in `.github/npm-publish/package.json`, regenerate the lock with the official registry, and run in an unprivileged clean checkout:
 
@@ -111,4 +113,4 @@ node .github/npm-publish/node_modules/npm/bin/npm-cli.js pack --json --ignore-sc
 npm run check
 ```
 
-Confirm the packed file list and idempotent publishing contracts. The release workflow repeats the audit before installation and verifies the installed bundle before publishing either GitHub or npm artifacts. Do not treat an unavailable audit endpoint as a pass. Check Dependabot after the real lock update; do not dismiss unresolved advisories. OIDC publication itself remains subject to the existing protected release environment.
+Confirm the packed file list and idempotent publishing contracts. The npm job runs only after successful GitHub publication or verification. It audits the locked toolchain before installing and verifies the installed bundle before running the publisher. Do not treat an unavailable audit endpoint as a pass. Check Dependabot after the real lock update; do not dismiss unresolved advisories. OIDC publication itself remains subject to the existing protected release environment.

@@ -62,7 +62,7 @@ test("manual tag workflow reads package version, validates before tagging, and d
   assert.match(tagWorkflow, /Run repository checks[\s\S]*Prepare and verify release[\s\S]*Create release tag[\s\S]*Dispatch release workflow on tag/);
   assert.match(tagWorkflow, /git\/refs/);
   assert.match(tagWorkflow, /actions\/workflows\/release\.yml\/dispatches/);
-  assert.match(tagWorkflow, /ref="\$\{RELEASE_TAG\}"/);
+  assert.match(tagWorkflow, /--arg ref "\$\{RELEASE_TAG\}"/);
 });
 
 test("manual tag workflow is accepted by repository workflow security", () => {
