@@ -118,3 +118,12 @@ test("requested npm publication fails closed before installing or running the pu
   assert.ok(npm.search(audit) < npm.indexOf("- name: Install trusted-publishing npm CLI"));
   assert.match(npm, /Install trusted-publishing npm CLI[\s\S]*node scripts\/verify-npm-publish-tree\.mjs[\s\S]*Publish or verify npm package/);
 });
+
+test("the npm publishing runner meets the supported Node 22 floor of the pinned CLI", () => {
+  const lock = JSON.parse(readFileSync(new URL("../../.github/npm-publish/package-lock.json", import.meta.url), "utf8"));
+  const npm = lock.packages["node_modules/npm"];
+  const node22 = npm.engines.node.split(" || ").find((range) => range.startsWith("^22."));
+  assert.ok(node22);
+  assert.ok(npmPublishJobSource().includes("node-version: '" + node22 + "'"));
+  assert.equal(lock.packages[""].devDependencies.npm, npm.version);
+});
