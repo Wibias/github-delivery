@@ -37,7 +37,10 @@ function parseIntegrity(output, code) {
   try {
     const value = JSON.parse(output);
     if (typeof value === "string" && value) return value;
-    if (Array.isArray(value) && typeof value[0]?.integrity === "string") return value[0].integrity;
+    if (Array.isArray(value) && value.length === 1) {
+      const integrity = typeof value[0] === "string" ? value[0] : value[0]?.integrity;
+      if (typeof integrity === "string" && integrity) return integrity;
+    }
   } catch {
     if (/^sha\d+-/.test(output)) return output;
   }
@@ -55,10 +58,34 @@ function parseVersion(output, code) {
   try {
     const value = JSON.parse(output);
     if (typeof value === "string" && value) return value;
+    if (Array.isArray(value) && value.length === 1 && typeof value[0] === "string" && value[0]) {
+      return value[0];
+    }
   } catch {
     if (/^\d+\.\d+\.\d+$/.test(output)) return output;
   }
   throw new Error(code);
+}
+
+export function parsePackIntegrity(output) {
+  const code = "npm_pack_integrity_missing";
+  let value;
+  try {
+    value = JSON.parse(output);
+  } catch {
+    throw new Error(code);
+  }
+  let entry;
+  if (Array.isArray(value) && value.length === 1) {
+    [entry] = value;
+  } else if (value && typeof value === "object" && !Array.isArray(value)) {
+    const rows = Object.entries(value);
+    if (rows.length === 1 && rows[0][0] === rows[0][1]?.name) entry = rows[0][1];
+  }
+  if (typeof entry?.integrity !== "string" || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(entry.integrity)) {
+    throw new Error(code);
+  }
+  return entry.integrity;
 }
 
 export function localPackageIntegrity(npmCli) {
@@ -71,7 +98,7 @@ export function localPackageIntegrity(npmCli) {
       "--pack-destination",
       directory,
     ]);
-    return parseIntegrity(output, "npm_pack_integrity_missing");
+    return parsePackIntegrity(output);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

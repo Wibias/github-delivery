@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
   DEFAULT_PUBLISH_VERIFY_DELAYS_MS,
+  parsePackIntegrity,
+  publishedPackageIntegrity,
+  publishedPackageVersion,
   verifyPublishedPackageIntegrity,
 } from "../../scripts/publish-npm-idempotent.mjs";
 
@@ -94,4 +100,40 @@ test("deferred fresh-publish verification still fails on a visible integrity mis
     }),
     /npm_publish_verification_failed:github-delivery@0\.8\.0: expected sha512-expected, observed sha512-different/,
   );
+});
+
+test("reads npm 11 array and npm 12 keyed pack output for one package", () => {
+  const row = { name: "@acme/product", integrity: "sha512-YWJjZA==" };
+  assert.equal(parsePackIntegrity(JSON.stringify([row])), row.integrity);
+  assert.equal(parsePackIntegrity(JSON.stringify({ [row.name]: row })), row.integrity);
+});
+
+test("rejects ambiguous, invalid, or mismatched pack output", () => {
+  const row = { name: "product", integrity: "sha512-YWJjZA==" };
+  for (const payload of [[row, row], { product: row, other: row }, { other: row }, { product: { ...row, integrity: "not-an-integrity" } }, {}]) {
+    assert.throws(() => parsePackIntegrity(JSON.stringify(payload)), /npm_pack_integrity_missing/);
+  }
+  assert.throws(() => parsePackIntegrity("malformed"), /npm_pack_integrity_missing/);
+});
+
+test("exact registry lookups accept npm 12 singleton arrays and reject ambiguity", t => {
+  const root = mkdtempSync(join(tmpdir(), "gd-npm-view-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cli = join(root, "npm-cli.cjs");
+  writeFileSync(cli, `
+    const [command, spec, field] = process.argv.slice(2);
+    if (command !== "view") process.exit(1);
+    const value = field === "version" ? "12.2.3" : "sha512-YWJjZA==";
+    if (spec === "missing@1.2.3") {
+      console.error("npm error code E404");
+      process.exit(1);
+    }
+    const result = spec === "npm@12.2.3" ? [value] : [value, value];
+    console.log(JSON.stringify(result));
+  `);
+  assert.equal(publishedPackageVersion(cli, "npm@12.2.3"), "12.2.3");
+  assert.equal(publishedPackageIntegrity(cli, "npm@12.2.3"), "sha512-YWJjZA==");
+  assert.throws(() => publishedPackageVersion(cli, "ambiguous@12.2.3"), /npm_published_version_invalid/);
+  assert.throws(() => publishedPackageIntegrity(cli, "ambiguous@12.2.3"), /npm_published_integrity_invalid/);
+  assert.equal(publishedPackageIntegrity(cli, "missing@1.2.3"), null);
 });

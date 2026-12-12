@@ -102,7 +102,7 @@ GitHub Releases and npm are separate distribution channels. In **Create Release 
 
 The isolated `.github/npm-publish` CLI contains bundled dependencies. The outer manifest cannot make an official npm bundle safe by overriding its dependency declarations. Track [glob/minimatch](https://github.com/npm/cli/pull/10405) and [tar](https://github.com/npm/cli/issues/10404). Use the GitHub-only path while the npm publisher fails its audit. Do not retag an existing GitHub Release to pick up a repaired publisher; ship the repaired lock in a new version.
 
-When a patched npm 12 release is available, check its Node engine range against the release runner, pin its exact version in `.github/npm-publish/package.json`, regenerate the lock with the official registry, and run in an unprivileged clean checkout:
+The publisher pins npm 12.2.3 and its workflow selects Node.js 22.22.2 or newer in the Node 22 series. Upgrading the CLI does not make the registry audit optional: the official 12.2.3 bundle still reports moderate and high findings. For future publisher updates, check the CLI's Node engine range, pin the exact npm version, regenerate the lock with the official registry, and run in an unprivileged clean checkout:
 
 ```sh
 npm audit --prefix .github/npm-publish --package-lock-only --include=dev --audit-level=moderate --registry=https://registry.npmjs.org
