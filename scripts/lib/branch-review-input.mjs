@@ -49,7 +49,7 @@ export function parseNullDelimitedNameStatus(output) {
   return rows;
 }
 
-export function parseRemoteBranchHead(output) {
+export function parseRemoteBranchHead(output, expectedRef) {
   const rows = String(output || "")
     .trim()
     .split(/\r?\n/)
@@ -59,6 +59,7 @@ export function parseRemoteBranchHead(output) {
   if (extra.length || !/^[0-9a-f]{40,64}$/i.test(String(sha || "")) || !String(ref || "").startsWith("refs/heads/")) {
     throw new Error("pre_open_remote_base_invalid");
   }
+  if (expectedRef && ref !== expectedRef) throw new Error("pre_open_remote_base_ref_mismatch");
   return sha;
 }
 
@@ -66,13 +67,14 @@ export function resolveRemoteBranchHead(remote, branch) {
   const remoteName = String(remote || "").trim();
   const branchName = String(branch || "").trim();
   if (!remoteName || !branchName) throw new Error("pre_open_remote_base_required");
+  const ref = `refs/heads/${branchName}`;
   const output = run("git", [
     "ls-remote",
     "--heads",
     remoteName,
-    `refs/heads/${branchName}`,
+    ref,
   ]);
-  return parseRemoteBranchHead(output);
+  return parseRemoteBranchHead(output, ref);
 }
 
 function resolveRepoForBranch() {

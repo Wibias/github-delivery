@@ -369,13 +369,15 @@ function checkpointReviewRefs({ checkpointPath, repo, baseRef, headRef, remote }
     return { base: baseRef, head: headRef, snapshot };
   }
   const remotePrefix = `${remote}/`;
-  const branch = String(baseRef).startsWith(remotePrefix)
-    ? String(baseRef).slice(remotePrefix.length)
-    : String(baseRef);
+  const prefix = "refs/heads/";
+  const branch = baseRef.startsWith(prefix)
+    ? baseRef.slice(prefix.length)
+    : baseRef.startsWith(remotePrefix) ? baseRef.slice(remotePrefix.length) : baseRef;
+  if (/^[0-9a-f]{40,64}$/i.test(branch)) throw new Error("pre_open_remote_base_branch_required: pass the GitHub target branch, for example main");
   const base = resolveRemoteBranchHead(remote, branch);
   const head = String(snapshot.headSha || headRef || "").trim();
   if (!head) throw new Error("pre_open_checkpoint_head_missing");
-  return { base, head, snapshot };
+  return { base, head, baseBranch: branch, snapshot };
 }
 
 function persistCheckpoint(checkpointPath, result, hygieneEvidence = null) {
@@ -448,7 +450,7 @@ async function main() {
   });
   const result = report({
     repo,
-    baseRef,
+    baseRef: refs.baseBranch ?? baseRef,
     headRef,
     baseRefOid: input.baseRefOid,
     headRefOid: input.headRefOid,

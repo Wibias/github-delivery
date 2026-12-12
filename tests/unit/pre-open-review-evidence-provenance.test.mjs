@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { preOpenReviewTemplate, expandAggregatePreOpenEvidence } from "../../scripts/lib/pre-open-evidence.mjs";
 
 import {
   evidenceClears,
@@ -63,4 +64,26 @@ test("stale structured evidence cannot clear a current-head obligation", () => {
     evidenceClears(result.evidence.surfaces, "authentication", { headSha: HEAD }),
     false,
   );
+});
+
+test("review template preserves scope but cannot mint a passing review or probe", () => {
+  const sha = "a".repeat(40);
+  const summary = {
+    kind: "github-delivery/pre-open-gate-summary",
+    evidenceRequirements: {
+      schemaVersion: 2,
+      headSha: sha,
+      lenses: { edge_cases: { reviewedFiles: ["candidate.mjs"] } },
+      surfaces: {},
+      probes: { "test-honesty": { files: ["candidate.mjs"] } },
+    },
+  };
+  const draft = preOpenReviewTemplate(summary);
+  assert.deepEqual(draft.lenses.edge_cases, {
+    headSha: sha, reviewedFiles: ["candidate.mjs"], status: null, method: null,
+  });
+  assert.deepEqual(draft.probes, {});
+  assert.throws(() => expandAggregatePreOpenEvidence(summary, draft), /lens_edge_cases_invalid/);
+  Object.assign(draft.lenses.edge_cases, { status: "done", method: "Read exact candidate diff" });
+  assert.throws(() => expandAggregatePreOpenEvidence(summary, draft), /probe_missing/);
 });

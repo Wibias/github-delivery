@@ -6,11 +6,14 @@ import {
   executeMutationDocument,
   mutationOperationKey,
   mutationReceiptCompleted,
+  requestsFromMutationDocument,
 } from "./lib/mutation-document-execution.mjs";
 import {
   mutationExecutionContextFromCheckpoint,
+  prepareLockedPublication,
   reconcileMutationCheckpoint,
 } from "./lib/mutation-checkpoint.mjs";
+import { resolveRemoteBranchHead } from "./lib/branch-review-input.mjs";
 import { boundedSpawnSync } from "./lib/subprocess-policy.mjs";
 import { makeGitHubBodyTransportRunner } from "./lib/github-body-transport.mjs";
 
@@ -89,12 +92,24 @@ function completedKeysFromAudit(auditPath) {
 try {
   const args = parseArgs(process.argv.slice(2));
   const document = JSON.parse(readFileSync(args.requestPath, "utf8"));
+  const locked = args.execute && args.checkpointPath
+    ? prepareLockedPublication({
+      path: args.checkpointPath,
+      requests: requestsFromMutationDocument(document).requests,
+    })
+    : null;
   const output = executeMutationDocument({
     document,
     execute: args.execute,
     runner: mutationRunner,
     dependencies: {
-      completedOperationKeys: completedKeysFromAudit(args.auditPath),
+      completedOperationKeys: locked?.completedOperationKeys ?? completedKeysFromAudit(args.auditPath),
+      beforeRequest(request) {
+        if (locked && ["push_code", "create_pr"].includes(request.action) &&
+            resolveRemoteBranchHead(locked.remote, locked.base).toLowerCase() !== locked.baseSha.toLowerCase()) {
+          throw new Error("create_pr_publication_base_moved: rerun Pre-open against the current target branch");
+        }
+      },
       executionContextForRequest(request) {
         return mutationExecutionContextFromCheckpoint({
           path: args.checkpointPath,
@@ -102,6 +117,9 @@ try {
         });
       },
       onReceipt(receipt) {
+        if (locked && !receipt.skipped && mutationReceiptCompleted(receipt)) {
+          reconcileMutationCheckpoint({ path: args.checkpointPath, output: receipt });
+        }
         if (!args.auditPath) return;
         appendFileSync(args.auditPath, `${JSON.stringify(receipt)}\n`, "utf8");
       },
@@ -109,6 +127,10 @@ try {
   });
   if (args.execute && args.checkpointPath) {
     reconcileMutationCheckpoint({ path: args.checkpointPath, output });
+  }
+  if (locked && output.partialFailure && output.results.some((row) =>
+    row.action === "push_code" && mutationReceiptCompleted(row))) {
+    output.resume = "Retry the same plan and checkpoint after correcting the PR error. The successful push is not repeated.";
   }
   process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
   if (output?.partialFailure) process.exitCode = 2;

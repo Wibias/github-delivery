@@ -6,7 +6,6 @@ import { dirname, join, resolve } from "node:path";
 import {
   createDeliveryWorkflowController,
   readDeliveryWorkflowCheckpoint,
-  writeDeliveryWorkflowCheckpoint,
 } from "./delivery-workflow-controller.mjs";
 import { resolveDeliveryWorkflowProfile } from "./delivery-workflow-profiles.mjs";
 
@@ -120,7 +119,6 @@ export function bootstrapLocalPrWorkflow({ repo, headSha, baseSha = null, stateD
     snapshot: storedSnapshot,
     graph: profile.graph,
   }).snapshot();
-  if (reused) writeDeliveryWorkflowCheckpoint(checkpointPath, snapshot);
 
   return {
     checkpointPath,

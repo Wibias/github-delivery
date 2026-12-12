@@ -4,7 +4,14 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Local-work PR briefs default to a compact checkpoint view. Pre-open can generate a scope-bound review template without review or probe outcomes.
+- The workflow controller can sample native Codex turn usage without charging repeated cached input against generated-token budgets. Missing telemetry is reported as unknown.
+
 ### Fixed
+
+- Pre-open records the GitHub target branch separately from the verified base SHA. A failed draft creation can resume the same publication plan after a successful push without replaying that push.
 
 - `policy-bundle --validate` no longer fails in released copies. Packaging adds license, compatibility and version metadata to `SKILL.md`, and the validator counted it toward the authored size budget. Only that exact generated block is now excluded; the limits are unchanged. Added a regression test against the built package.
 

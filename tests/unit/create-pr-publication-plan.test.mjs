@@ -49,6 +49,7 @@ test("planner owns the canonical push and draft create_pr request shapes", () =>
       body: "## Summary\n\nFix widget behavior.\n",
       idempotencyKey: "create-pr-feature-widgets",
       draft: true,
+      publishedHead: { repo: "acme/widgets", remote: "origin", branch: "feature/widgets", base: "dev", sha: HEAD },
     },
   ]);
   assert.deepEqual(plan.execute, {

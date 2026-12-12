@@ -268,6 +268,37 @@ export function replanCreatePrPublicationPlanCheckpoint({
   return structuredClone(replanned);
 }
 
+export function prepareLockedPublication({ path, requests } = {}) {
+  if (!path) return null;
+  const snapshot = readDeliveryWorkflowCheckpoint(path);
+  const lock = normalizeCreatePrPublicationPlanLock(snapshot.publicationPlan);
+  if (!CREATE_PR_PUBLICATION_PLAN_WORKFLOWS.has(snapshot.workflow) ||
+      !requests.some((request) => PRE_OPEN_PUBLICATION_ACTIONS.has(request.action))) return null;
+  const actions = requests.map((request) => request.action).join(",");
+  const expected = lock?.mode === "push" ? "push_code,create_pr" : "create_pr";
+  const create = requests.at(-1);
+  const push = lock?.mode === "push" ? requests[0] : null;
+  if (!lock || actions !== expected) {
+    throw new Error("create_pr_publication_use_locked_plan");
+  }
+  for (const request of requests) assertPublicationCheckpoint(snapshot, request);
+  const scope = create.publishedHead;
+  if (!scope || !sameIdentity(scope.sha, snapshot.headSha) ||
+      (push && (scope.remote !== push.remote || scope.branch !== push.branch))) {
+    throw new Error("create_pr_publication_exact_head_plan_required");
+  }
+  const receipts = normalizeCreatePrPublicationReceipts(snapshot.publicationReceipts);
+  return {
+    completedOperationKeys: ["push_code", "create_pr"].flatMap((action) =>
+      receipts[action]?.operationKey && receipts[action].operationKey === lock.operationKeys[action]
+        ? [lock.operationKeys[action]]
+        : []),
+    remote: scope.remote,
+    base: create.base,
+    baseSha: snapshot.baseSha,
+  };
+}
+
 export function mutationExecutionContextFromCheckpoint({ path, request } = {}) {
   if (!path) return { ...EMPTY_EXECUTION_CONTEXT };
   const snapshot = readDeliveryWorkflowCheckpoint(path);

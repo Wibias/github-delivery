@@ -201,6 +201,7 @@ export function executeMutationDocument({
     }
 
     try {
+      if (execute) deps.beforeRequest?.(request);
       const result = deps.executeMutationWithAuthority({
         request,
         execute,

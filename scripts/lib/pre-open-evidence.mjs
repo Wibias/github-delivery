@@ -178,6 +178,28 @@ export function validatePreOpenEvidence(input) {
   };
 }
 
+export function preOpenReviewTemplate(summary) {
+  const requirements = summary?.evidenceRequirements;
+  if (summary?.kind !== "github-delivery/pre-open-gate-summary" ||
+      requirements?.schemaVersion !== PRE_OPEN_EVIDENCE_SCHEMA_VERSION) {
+    throw new Error("pre_open_review_requirements_invalid");
+  }
+  const headSha = requirements.headSha;
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(headSha)) {
+    throw new Error("pre_open_review_head_invalid");
+  }
+  const rows = (items) => Object.fromEntries(Object.entries(items || {}).map(([id, scope]) =>
+    [id, { headSha, reviewedFiles: scope.reviewedFiles, status: null, method: null }]));
+  return {
+    schemaVersion: PRE_OPEN_EVIDENCE_SCHEMA_VERSION,
+    kind: "github-delivery/pre-open-review-result",
+    headSha,
+    lenses: rows(requirements.lenses),
+    surfaces: rows(requirements.surfaces),
+    probes: {},
+  };
+}
+
 function requiredReviewRow(reviewRows, axis, id, requirement, expectedHead) {
   const row = reviewRows?.[id];
   if (!isRecord(row)) throw new Error(`pre_open_review_${axis}_${id}_missing`);

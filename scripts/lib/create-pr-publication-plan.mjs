@@ -67,6 +67,11 @@ export function buildCreatePrPublicationPlan(input = {}) {
     throw new Error("create_pr_publication_plan_fast_forward_requires_remote_tip");
   }
 
+  const repo = requiredText(input.repo, "repo");
+  const remote = requiredText(input.remote, "remote");
+  const branch = requiredText(input.branch, "branch");
+  const base = requiredText(input.base, "base");
+  const sha = exactSha(input.newTip, "new_tip");
   const requests = [
     {
       schemaVersion: 1,
@@ -85,12 +90,13 @@ export function buildCreatePrPublicationPlan(input = {}) {
       action: "create_pr",
       mutationMode: "maintainer",
       repo: input.repo,
-      base: input.base,
-      head: input.branch,
+      base,
+      head: branch,
       title: input.title,
       body: input.body,
       idempotencyKey: input.idempotencyKey,
       draft: true,
+      publishedHead: { repo, remote, branch, base, sha },
     },
   ];
 
