@@ -37,7 +37,10 @@ function parseIntegrity(output, code) {
   try {
     const value = JSON.parse(output);
     if (typeof value === "string" && value) return value;
-    if (Array.isArray(value) && typeof value[0]?.integrity === "string") return value[0].integrity;
+    if (Array.isArray(value) && value.length === 1) {
+      const integrity = typeof value[0] === "string" ? value[0] : value[0]?.integrity;
+      if (typeof integrity === "string" && integrity) return integrity;
+    }
   } catch {
     if (/^sha\d+-/.test(output)) return output;
   }
@@ -55,6 +58,9 @@ function parseVersion(output, code) {
   try {
     const value = JSON.parse(output);
     if (typeof value === "string" && value) return value;
+    if (Array.isArray(value) && value.length === 1 && typeof value[0] === "string" && value[0]) {
+      return value[0];
+    }
   } catch {
     if (/^\d+\.\d+\.\d+$/.test(output)) return output;
   }
