@@ -8,7 +8,7 @@ All notable changes to `github-delivery` are documented here.
 
 ### Changed
 
-- Local-work PR briefs default to a compact checkpoint view. In the Media Viewer workflow scenario, the UTF-8 CLI response fell from 54,720 to 7,894 bytes (85.6% smaller). Use `--full` when an integration needs inline policy text. Pre-open can generate a scope-bound review template without review or probe outcomes.
+- Local-work PR briefs default to a compact checkpoint view. In a matched local-work benchmark, the UTF-8 CLI response fell from 54,720 to 7,894 bytes (85.6% smaller). Use `--full` when an integration needs inline policy text. Pre-open can generate a scope-bound review template without review or probe outcomes.
 - The workflow controller can sample native Codex turn usage without charging repeated cached input against generated-token budgets. Missing telemetry is reported as unknown.
 
 ### Fixed
