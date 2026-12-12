@@ -21,6 +21,8 @@ import {
 } from "../../scripts/lib/mutation-document-execution.mjs";
 import {
   lockCreatePrPublicationPlanCheckpoint,
+  prepareLockedPublication,
+  reconcileMutationCheckpoint,
   mutationExecutionContextFromCheckpoint,
 } from "../../scripts/lib/mutation-checkpoint.mjs";
 
@@ -76,7 +78,7 @@ function completeHygiene(current) {
   });
 }
 
-function publicationPlan(checkpoint, newTip = HEAD) {
+function publicationPlan(checkpoint, newTip = HEAD, options) {
   return buildCreatePrPublicationPlan({
     repo: "acme/widgets",
     remote: "origin",
@@ -89,7 +91,7 @@ function publicationPlan(checkpoint, newTip = HEAD) {
     body: "Refs #1",
     idempotencyKey: "issue-1-create-pr",
     checkpoint,
-  });
+  }, options);
 }
 
 function pushRequest(newTip = HEAD) {
@@ -368,6 +370,90 @@ test("wrong historical pre-open range blocks publication until the exact candida
       graph: profile.graph,
     });
     assert.equal(correctedController.transition("OPEN_PR").phase, "OPEN_PR");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("tracking alias resolves once to the GitHub target branch and a remote SHA", () => {
+  const directory = mkdtempSync(join(tmpdir(), "gd-tracking-ref-"));
+  const remote = mkdtempSync(join(tmpdir(), "gd-tracking-remote-"));
+  try {
+    run(remote, "git", ["init", "--bare"]);
+    run(directory, "git", ["init", "-b", "main"]);
+    run(directory, "git", ["config", "user.email", "test@example.com"]);
+    run(directory, "git", ["config", "user.name", "Delivery test"]);
+    run(directory, "git", ["remote", "add", "origin", remote]);
+    writeFileSync(join(directory, "README.md"), "root\n");
+    const sha = commit(directory, "root");
+    run(directory, "git", ["push", "origin", "main"]);
+    writeFileSync(join(directory, "README.md"), "candidate\n");
+    const head = commit(directory, "candidate");
+    const checkpoint = join(directory, "checkpoint.json");
+    const profile = resolveDeliveryWorkflowProfile("create-pr-from-local-work");
+    writeDeliveryWorkflowCheckpoint(checkpoint, createDeliveryWorkflowController({
+      workflow: profile.workflow, repo: "acme/widgets", headSha: head,
+      graph: profile.graph, startPhase: "PREOPEN_GATE",
+    }).snapshot());
+    const invoke = (base) => spawnSync(process.execPath, [
+      PRE_OPEN_GATE, "acme/widgets", base, head, "--checkpoint", checkpoint, "--compact",
+    ], { cwd: directory, encoding: "utf8" });
+    const output = invoke("origin/main");
+    assert.equal(output.status, 0, output.stderr || output.stdout);
+    assert.equal(JSON.parse(output.stdout).baseRef, "main");
+    const saved = readDeliveryWorkflowCheckpoint(checkpoint);
+    assert.equal(saved.preOpenGate.baseRef, "main");
+    assert.equal(saved.baseSha, sha);
+    assert.match(invoke(sha).stderr, /pre_open_remote_base_branch_required/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+    rmSync(remote, { recursive: true, force: true });
+  }
+});
+
+test("same-plan retry consumes only the locked completed push and rechecks the PR", () => {
+  const directory = mkdtempSync(join(tmpdir(), "gd-partial-publication-"));
+  const checkpoint = join(directory, "controller.json");
+  try {
+    const current = completeHygiene(createDeliveryWorkflowController({
+      workflow: "create-pr-from-local-work", repo: "acme/widgets", baseSha: BASE, headSha: HEAD,
+      graph: GRAPH, startPhase: "PREOPEN_GATE",
+    }));
+    current.recordPreOpenGate(readyGate());
+    current.transition("OPEN_PR");
+    writeDeliveryWorkflowCheckpoint(checkpoint, current.snapshot());
+    const plan = publicationPlan(checkpoint, HEAD, { verifyAfterPush: true });
+    lockCreatePrPublicationPlanCheckpoint({ path: checkpoint, plan });
+    const options = { path: checkpoint, requests: plan.requests };
+    assert.deepEqual(prepareLockedPublication(options).completedOperationKeys, []);
+    assert.throws(() => prepareLockedPublication({
+      ...options, requests: plan.requests.toReversed(),
+    }), /create_pr_publication_use_locked_plan/);
+    const calls = [];
+    let createAttempts = 0;
+    const execute = () => executeMutationDocument({
+      document: plan,
+      execute: true,
+      dependencies: {
+        completedOperationKeys: prepareLockedPublication(options).completedOperationKeys,
+        planMutationWithAuthority() {},
+        mutationAuthorityRequired: () => false,
+        beforeRequest: (request) => calls.push(request.action),
+        executeMutationWithAuthority({ request }) {
+          if (request.action === "create_pr" && createAttempts++ === 0) throw new Error("create interrupted");
+          assert.equal(request.action !== "create_pr" || request.publishedHead.sha === HEAD, true);
+          return { action: request.action, request, status: "succeeded" };
+        },
+        onReceipt: (output) => reconcileMutationCheckpoint({ path: checkpoint, output }),
+      },
+    });
+    assert.equal(execute().partialFailure, true);
+    const resumed = execute();
+    assert.equal(resumed.partialFailure, false, JSON.stringify(resumed.results));
+    assert.deepEqual(calls, ["push_code", "create_pr", "create_pr"]);
+    const changed = structuredClone(plan.requests);
+    changed[1].base = "other";
+    assert.throws(() => prepareLockedPublication({ path: checkpoint, requests: changed }), /scope_mismatch/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

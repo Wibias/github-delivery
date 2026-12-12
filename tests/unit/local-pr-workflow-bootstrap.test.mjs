@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -36,6 +36,13 @@ test("local PR workflow brief creates and resumes one deterministic head-bound c
   assert.equal(first.status, 0, first.stderr);
   const firstPacket = JSON.parse(first.stdout);
   assert.equal(firstPacket.workflow, "create-pr-from-local-work");
+  assert.ok(firstPacket.documents.every((row) => row.sha256 && row.content === undefined));
+  assert.equal(firstPacket.controller.snapshot.usage.workflowTokens, null);
+  assert.ok(firstPacket.commands.length > 0);
+  const full = run(workflowBrief, ["create-pr-from-local-work", "--repo", "Wibias/example", "--head", HEAD, "--full"], stateDir);
+  assert.equal(full.status, 0, full.stderr);
+  assert.ok(JSON.parse(full.stdout).documents.every((row) => row.content));
+  assert.ok(first.stdout.length < full.stdout.length / 3);
   assert.equal(firstPacket.controller.reused, false);
   assert.equal(firstPacket.controller.snapshot.repo, "Wibias/example");
   assert.equal(firstPacket.controller.snapshot.headSha, HEAD);
@@ -72,4 +79,32 @@ test("local PR workflow brief fails closed without repository and routed-head id
   const result = run(workflowBrief, ["create-pr-from-local-work"], stateDir);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /create-pr-from-local-work requires --repo and --head/);
+});
+
+test("Codex usage measures generated deltas without charging repeated cached input", () => {
+  const directory = mkdtempSync(join(tmpdir(), "gd-usage-samples-"));
+  const file = join(directory, "rollout.jsonl");
+  const path = JSON.parse(bootstrap(directory).stdout).controller.checkpointPath;
+  const observe = (turn) => run(controller, ["usage", path, "--compact", "--codex-rollout", file, "--turn", turn], directory);
+  const row = (turn, output) => ({
+    type: "token_usage_record", payload: {
+      turn_id: turn,
+      usage: { input_tokens: 219101 },
+      turn_token_usage: { input_tokens: 23000000, cached_input_tokens: 22700000, output_tokens: output },
+    },
+  });
+  writeFileSync(file, JSON.stringify(row("turn-1", 500)) + "\n");
+  const unknown = JSON.parse(observe("absent").stdout).snapshot.usage;
+  assert.equal(unknown.telemetry.status, "unavailable");
+  assert.equal(unknown.workflowTokens, null);
+  const first = observe("turn-1");
+  assert.equal(first.status, 0, first.stderr);
+  writeFileSync(file, [row("turn-1", 500), row("other-turn", 999999), row("turn-1", 13000)].map(JSON.stringify).join("\n"));
+  const result = observe("turn-1");
+  assert.equal(result.status, 3, result.stderr);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.result.reason, "phase_token_limit");
+  assert.equal(payload.snapshot.usage.workflowTokens, 12500);
+  assert.equal(payload.snapshot.usage.telemetry.lastRequestInputTokens, 219101);
+  assert.equal(payload.snapshot.usage.telemetry.cumulativeCachedInputTokens, 22700000);
 });

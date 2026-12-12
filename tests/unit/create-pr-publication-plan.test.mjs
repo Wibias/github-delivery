@@ -119,3 +119,10 @@ test("fast-forward push mode refuses a new remote branch", () => {
     /create_pr_publication_plan_fast_forward_requires_remote_tip/,
   );
 });
+
+test("optional push verification binds the PR to the exact pushed commit", () => {
+  const plan = buildCreatePrPublicationPlan(input(), { verifyAfterPush: true });
+  assert.deepEqual(plan.requests[1].publishedHead, {
+    repo: "acme/widgets", remote: "origin", branch: "feature/widgets", base: "dev", sha: HEAD,
+  });
+});

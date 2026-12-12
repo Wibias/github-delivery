@@ -299,8 +299,10 @@ export function createDeliveryWorkflowController(options = {}) {
     evidenceActions: nonNegativeInteger(snapshot?.attempts?.evidenceActions),
   };
   const usage = {
-    workflowTokens: nonNegativeInteger(snapshot?.usage?.workflowTokens),
-    phaseTokens: nonNegativeInteger(snapshot?.usage?.phaseTokens),
+    workflowTokens: nonNegativeInteger(snapshot?.usage?.workflowTokens, null),
+    phaseTokens: nonNegativeInteger(snapshot?.usage?.phaseTokens, null),
+    telemetry: snapshot?.usage?.telemetry ?? null,
+    sampled: snapshot?.usage?.sampled ?? null,
   };
   const evidenceRegistry = createEvidenceRegistry(snapshot?.evidenceRegistry || null);
   const mutationAuthorizations = normalizeMutationAuthorizations(
@@ -384,7 +386,10 @@ export function createDeliveryWorkflowController(options = {}) {
     phase = target;
     attempts.noProgressSteps = 0;
     attempts.phaseRetries = 0;
-    usage.phaseTokens = 0;
+    usage.phaseTokens = null;
+    if (usage.sampled) {
+      usage.sampled.phaseStart = usage.sampled.lastOutput;
+    }
     touch();
     return snapshotState();
   }
@@ -443,7 +448,32 @@ export function createDeliveryWorkflowController(options = {}) {
     return decision("allow");
   }
 
-  function observeResourceUsage({ workflowTokens, phaseTokens, now: observedAt } = {}) {
+  function observeResourceUsage({ workflowTokens, phaseTokens, telemetry, now: observedAt } = {}) {
+    if (telemetry) {
+      usage.telemetry = structuredClone(telemetry);
+      const output = telemetry.cumulativeOutputTokens;
+      if (Number.isSafeInteger(output) && output >= 0) {
+        const previous = usage.sampled;
+        if (!previous || previous.turnId !== telemetry.turnId) {
+          usage.sampled = {
+            turnId: telemetry.turnId,
+            workflowBeforeTurn: previous
+              ? previous.workflowBeforeTurn + previous.lastOutput - previous.workflowStart
+              : 0,
+            workflowStart: output,
+            phaseStart: output,
+            lastOutput: output,
+          };
+        } else if (output >= previous.lastOutput) {
+          previous.lastOutput = output;
+        } else {
+          throw new Error("workflow_token_sample_regressed");
+        }
+        const sample = usage.sampled;
+        workflowTokens ??= sample.workflowBeforeTurn + output - sample.workflowStart;
+        phaseTokens ??= output - sample.phaseStart;
+      }
+    }
     if (Number.isInteger(workflowTokens) && workflowTokens >= 0) usage.workflowTokens = workflowTokens;
     if (Number.isInteger(phaseTokens) && phaseTokens >= 0) usage.phaseTokens = phaseTokens;
     const at = Number.isFinite(observedAt) ? observedAt : now();

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { createReadStream } from "node:fs";
+import { createInterface } from "node:readline";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -22,7 +24,7 @@ const USAGE = `Usage:
   node scripts/delivery-controller.mjs cycle CHECKPOINT [--state-changed] [--blocker-removed] [--required-evidence-produced] [--execution-completed]
   node scripts/delivery-controller.mjs retry CHECKPOINT
   node scripts/delivery-controller.mjs evidence-action CHECKPOINT
-  node scripts/delivery-controller.mjs usage CHECKPOINT --workflow-tokens N --phase-tokens N
+  node scripts/delivery-controller.mjs usage CHECKPOINT [--workflow-tokens N --phase-tokens N] [--codex-rollout FILE --turn ID]
   node scripts/delivery-controller.mjs authorize-mutation CHECKPOINT --request FILE [--workflow-intent] [--exact-text-confirmed]
   node scripts/delivery-controller.mjs blocker-add CHECKPOINT BLOCKER
   node scripts/delivery-controller.mjs blocker-remove CHECKPOINT BLOCKER
@@ -140,6 +142,36 @@ function authorizeMutationRequest(loaded, request, context) {
   });
 }
 
+async function readCodexUsage(path, turn) {
+  const lines = createInterface({ input: createReadStream(resolve(path)), crlfDelay: Infinity });
+  let sample = null;
+  let peakInput = null;
+  const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  for await (const line of lines) {
+    if (!line.includes("token_usage_record")) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const p = record?.payload;
+    if (record?.type !== "token_usage_record" || p?.turn_id !== turn) continue;
+    const input = count(p.usage?.input_tokens);
+    if (input !== null) peakInput = Math.max(peakInput ?? 0, input);
+    sample = {
+      source: "codex-turn",
+      turnId: turn,
+      lastRequestInputTokens: input,
+      peakRequestInputTokens: peakInput,
+      cumulativeInputTokens: count(p.turn_token_usage?.input_tokens),
+      cumulativeCachedInputTokens: count(p.turn_token_usage?.cached_input_tokens),
+      cumulativeOutputTokens: count(p.turn_token_usage?.output_tokens),
+    };
+  }
+  return sample ?? { source: "codex-turn", turnId: turn, status: "unavailable" };
+}
+
 try {
   const argv = process.argv.slice(2);
   const command = argv.shift();
@@ -182,6 +214,7 @@ try {
     const checkpointValue = argv.shift();
     if (!checkpointValue) throw new Error(USAGE);
     const loaded = load(checkpointValue);
+    const compact = takeFlag(argv, "--compact");
     let result;
 
     if (command === "transition") {
@@ -207,8 +240,13 @@ try {
     } else if (command === "usage") {
       const workflowTokens = takeOption(argv, "--workflow-tokens");
       const phaseTokens = takeOption(argv, "--phase-tokens");
+      const rollout = takeOption(argv, "--codex-rollout");
+      const turn = takeOption(argv, "--turn");
       assertEmpty(argv);
+      if (Boolean(rollout) !== Boolean(turn)) throw new Error("usage_requires_codex_rollout_and_turn");
+      const telemetry = rollout ? await readCodexUsage(rollout, turn) : undefined;
       result = loaded.controller.observeResourceUsage({
+        telemetry,
         workflowTokens: workflowTokens === null ? undefined : nonNegativeInteger(workflowTokens, "--workflow-tokens"),
         phaseTokens: phaseTokens === null ? undefined : nonNegativeInteger(phaseTokens, "--phase-tokens"),
       });
@@ -247,7 +285,10 @@ try {
       kind: "github-delivery/workflow-controller-command",
       command,
       result,
-      snapshot,
+      snapshot: compact ? {
+        repo: snapshot.repo, baseSha: snapshot.baseSha, headSha: snapshot.headSha,
+        phase: snapshot.phase, nextAction: snapshot.nextAction, blockers: snapshot.blockers, usage: snapshot.usage,
+      } : snapshot,
     });
     if (result?.action === "interrupt") process.exitCode = 3;
     else if (result?.action === "restrict-evidence") process.exitCode = 4;
