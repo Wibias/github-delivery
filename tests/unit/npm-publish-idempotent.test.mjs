@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   DEFAULT_PUBLISH_VERIFY_DELAYS_MS,
+  parsePackIntegrity,
   verifyPublishedPackageIntegrity,
 } from "../../scripts/publish-npm-idempotent.mjs";
 
@@ -94,4 +95,18 @@ test("deferred fresh-publish verification still fails on a visible integrity mis
     }),
     /npm_publish_verification_failed:github-delivery@0\.8\.0: expected sha512-expected, observed sha512-different/,
   );
+});
+
+test("reads npm 11 array and npm 12 keyed pack output for one package", () => {
+  const row = { name: "@acme/product", integrity: "sha512-YWJjZA==" };
+  assert.equal(parsePackIntegrity(JSON.stringify([row])), row.integrity);
+  assert.equal(parsePackIntegrity(JSON.stringify({ [row.name]: row })), row.integrity);
+});
+
+test("rejects ambiguous, invalid, or mismatched pack output", () => {
+  const row = { name: "product", integrity: "sha512-YWJjZA==" };
+  for (const payload of [[row, row], { product: row, other: row }, { other: row }, { product: { ...row, integrity: "not-an-integrity" } }, {}]) {
+    assert.throws(() => parsePackIntegrity(JSON.stringify(payload)), /npm_pack_integrity_missing/);
+  }
+  assert.throws(() => parsePackIntegrity("malformed"), /npm_pack_integrity_missing/);
 });
