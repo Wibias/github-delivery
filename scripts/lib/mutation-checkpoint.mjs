@@ -272,7 +272,7 @@ export function prepareLockedPublication({ path, requests } = {}) {
   if (!path) return null;
   const snapshot = readDeliveryWorkflowCheckpoint(path);
   const lock = normalizeCreatePrPublicationPlanLock(snapshot.publicationPlan);
-  if (!CREATE_PR_PUBLICATION_PLAN_WORKFLOWS.has(snapshot.workflow) ||
+  if (snapshot.workflow !== "create-pr-from-local-work" ||
       !requests.some((request) => PRE_OPEN_PUBLICATION_ACTIONS.has(request.action))) return null;
   const actions = requests.map((request) => request.action).join(",");
   const expected = lock?.mode === "push" ? "push_code,create_pr" : "create_pr";

@@ -78,7 +78,7 @@ function completeHygiene(current) {
   });
 }
 
-function publicationPlan(checkpoint, newTip = HEAD) {
+function publicationPlan(checkpoint, newTip = HEAD, options) {
   return buildCreatePrPublicationPlan({
     repo: "acme/widgets",
     remote: "origin",
@@ -91,7 +91,7 @@ function publicationPlan(checkpoint, newTip = HEAD) {
     body: "Refs #1",
     idempotencyKey: "issue-1-create-pr",
     checkpoint,
-  });
+  }, options);
 }
 
 function pushRequest(newTip = HEAD) {
@@ -415,11 +415,14 @@ test("same-plan retry consumes only the locked completed push and rechecks the P
   const directory = mkdtempSync(join(tmpdir(), "gd-partial-publication-"));
   const checkpoint = join(directory, "controller.json");
   try {
-    const current = completeHygiene(controller());
+    const current = completeHygiene(createDeliveryWorkflowController({
+      workflow: "create-pr-from-local-work", repo: "acme/widgets", baseSha: BASE, headSha: HEAD,
+      graph: GRAPH, startPhase: "PREOPEN_GATE",
+    }));
     current.recordPreOpenGate(readyGate());
     current.transition("OPEN_PR");
     writeDeliveryWorkflowCheckpoint(checkpoint, current.snapshot());
-    const plan = publicationPlan(checkpoint);
+    const plan = publicationPlan(checkpoint, HEAD, { verifyAfterPush: true });
     lockCreatePrPublicationPlanCheckpoint({ path: checkpoint, plan });
     const options = { path: checkpoint, requests: plan.requests };
     assert.deepEqual(prepareLockedPublication(options).completedOperationKeys, []);

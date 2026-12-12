@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { buildCreatePrPublicationPlan } from "./lib/create-pr-publication-plan.mjs";
+import { readDeliveryWorkflowCheckpoint } from "./lib/delivery-workflow-controller.mjs";
 import { isDirectInvocation } from "./lib/direct-invocation.mjs";
 import {
   lockCreatePrPublicationPlanCheckpoint,
@@ -45,7 +46,9 @@ function parseArgs(argv) {
 
 export function planFromFile(path) {
   const parsed = JSON.parse(readFileSync(resolve(path), "utf8"));
-  return buildCreatePrPublicationPlan(parsed);
+  const verifyAfterPush = parsed.checkpoint &&
+    readDeliveryWorkflowCheckpoint(resolve(parsed.checkpoint)).workflow === "create-pr-from-local-work";
+  return buildCreatePrPublicationPlan(parsed, { verifyAfterPush });
 }
 
 async function main() {

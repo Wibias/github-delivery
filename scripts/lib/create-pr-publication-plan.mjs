@@ -16,7 +16,7 @@ function requiredText(value, name) {
   return text;
 }
 
-export function buildCreatePrPublicationPlan(input = {}) {
+export function buildCreatePrPublicationPlan(input = {}, { verifyAfterPush = false } = {}) {
   const publicationMode = input.publicationMode === undefined
     ? "push"
     : String(input.publicationMode);
@@ -96,7 +96,7 @@ export function buildCreatePrPublicationPlan(input = {}) {
       body: input.body,
       idempotencyKey: input.idempotencyKey,
       draft: true,
-      publishedHead: { repo, remote, branch, base, sha },
+      ...(verifyAfterPush ? { publishedHead: { repo, remote, branch, base, sha } } : {}),
     },
   ];
 
