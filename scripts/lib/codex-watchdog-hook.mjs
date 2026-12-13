@@ -171,6 +171,20 @@ function stopDecision(watchdog, input, recoveryAttempts, maxRecoveryAttempts) {
 
   const announcedToolAction = hasExplicitStopActionCommitment(message);
   const finalizationDisposition = hasStopFinalizationDisposition(message);
+  const isSubagentStop = input.hook_event_name === "SubagentStop";
+  // A SubagentStop final answer is the subagent's completed deliverable.
+  // There is by definition no already-selected tool/action boundary left
+  // to invoke after it, so the narration-recovery loop cannot resolve
+  // itself: a text-only blocker report never reaches PreToolUse and the
+  // attempt counter keeps climbing (the 1/3, 2/3, 3/3 loop). Length
+  // alone must therefore not start recovery for SubagentStop, and an
+  // already-active recovery must not be extended by a subagent stop.
+  // Recovery is only warranted when the final message itself announces
+  // a concrete tool action (a genuine emission stall), which the
+  // announcedToolAction / interrupt checks below still catch.
+  if (isSubagentStop && !announcedToolAction) {
+    return { output: null, recoveryAttempts: 0 };
+  }
   if (
     finalizationDisposition
     && decision.action !== "interrupt"
