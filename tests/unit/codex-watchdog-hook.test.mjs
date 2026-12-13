@@ -230,7 +230,13 @@ test("Stop hard-stops a repeated protocol-artifact stall without a corrective co
 
 test("SubagentStop uses the same bounded recovery contract", () => {
   const options = { maxNarrationRecoveryAttempts: 2 };
-  const stalled = "Let me inspect the reference.\n".repeat(4);
+  // The contract still applies to a genuine emission stall: the final
+  // message announces a concrete tool action and then stops without
+  // reaching PreToolUse. A long completed deliverable is different:
+  // its length alone must not start recovery, because no selected
+  // tool/action boundary remains for the subagent to invoke (see
+  // tests/codex-watchdog-subagent-stop.test.mjs).
+  const stalled = "I'll inspect the reference now.";
   const first = evaluateCodexHook(
     {
       hook_event_name: "SubagentStop",

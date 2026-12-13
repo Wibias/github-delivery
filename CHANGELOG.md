@@ -4,6 +4,12 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-13
+
+### Fixed
+
+- The Codex watchdog no longer enters the bounded narration recovery loop for a finished subagent whose final answer is long. Length alone no longer starts recovery on SubagentStop when no tool action was announced and no recovery is active, because a completed deliverable has no already-selected tool/action boundary left to invoke. Genuine emission stalls (protocol artifacts or an explicitly announced tool action followed by narration) keep the bounded recovery contract unchanged.
+
 ## [1.11.0] - 2026-12-12
 
 ### Changed
