@@ -177,12 +177,20 @@ function stopDecision(watchdog, input, recoveryAttempts, maxRecoveryAttempts) {
   // to invoke after it, so the narration-recovery loop cannot resolve
   // itself: a text-only blocker report never reaches PreToolUse and the
   // attempt counter keeps climbing (the 1/3, 2/3, 3/3 loop). Length
-  // alone must therefore not start recovery for SubagentStop, and an
-  // already-active recovery must not be extended by a subagent stop.
-  // Recovery is only warranted when the final message itself announces
-  // a concrete tool action (a genuine emission stall), which the
-  // announcedToolAction / interrupt checks below still catch.
-  if (isSubagentStop && !announcedToolAction) {
+  // alone must therefore not start recovery for SubagentStop. Recovery
+  // is only warranted when the final message itself announces a
+  // concrete tool action (a genuine emission stall), which the
+  // announcedToolAction / interrupt checks below still catch. Once such
+  // a recovery is active, plain narration continuations keep counting
+  // toward the bounded contract instead of resetting it.
+  const lengthOnlyInterrupt = decision.reason === "no_progress_generation_budget_exhausted";
+  if (
+    isSubagentStop
+    && lengthOnlyInterrupt
+    && recoveryAttempts === 0
+    && !announcedToolAction
+    && !hasExplicitStopActionCommitment(message)
+  ) {
     return { output: null, recoveryAttempts: 0 };
   }
   if (
