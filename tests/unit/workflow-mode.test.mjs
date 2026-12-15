@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { listDeliveryWorkflowProfiles } from "../../scripts/lib/delivery-workflow-profiles.mjs";
 import {
   allowedMutationModes,
   validateWorkflowMutationMode,
@@ -92,4 +93,28 @@ test("unknown workflows fail closed", () => {
   assert.equal(result.valid, false);
   assert.equal(result.reason, "unknown_workflow");
   assert.deepEqual(result.allowedModes, []);
+});
+
+test("each controller ID has exactly the gate modes of its declared reference", () => {
+  const unmapped = [];
+  for (const { workflow, workflowPath } of listDeliveryWorkflowProfiles()) {
+    const allowed = allowedMutationModes(workflowPath);
+    assert.deepEqual(allowedMutationModes(workflow), allowed, workflow);
+    if (!allowed) unmapped.push(workflow);
+    for (const mutationMode of ["read-only", "review", "maintainer", "autonomous"]) {
+      const result = validateWorkflowMutationMode({ workflow, mutationMode });
+      assert.equal(result.valid, allowed?.includes(mutationMode) ?? false, workflow);
+      if (!allowed) assert.equal(result.reason, "unknown_workflow");
+    }
+  }
+  assert.deepEqual(unmapped.sort(), [
+    "agent-brief", "issue-workflows", "out-of-scope", "prepare-and-merge-pr",
+    "resolve-conflicts", "spec-standards-review", "stacked-prs",
+  ]);
+});
+
+test("noncanonical, inherited and non-string keys cannot select a workflow", () => {
+  for (const workflow of ["status.md", "references/status", "../status", "constructor", "__proto__", ["status"], null]) {
+    assert.equal(allowedMutationModes(workflow), null);
+  }
 });

@@ -26,8 +26,16 @@ const WORKFLOW_MUTATION_MODES = Object.freeze({
   "references/work-item-delivery.md": ["read-only", "maintainer"],
 });
 
+export function workflowModeReference(workflow) {
+  if (typeof workflow !== "string") return null;
+  if (Object.hasOwn(WORKFLOW_MUTATION_MODES, workflow)) return workflow;
+  const path = `references/${workflow}.md`;
+  return Object.hasOwn(WORKFLOW_MUTATION_MODES, path) ? path : null;
+}
+
 export function allowedMutationModes(workflow) {
-  return WORKFLOW_MUTATION_MODES[workflow] || null;
+  const path = workflowModeReference(workflow);
+  return path ? WORKFLOW_MUTATION_MODES[path] : null;
 }
 
 export function validateWorkflowMutationMode({ workflow, mutationMode }) {
