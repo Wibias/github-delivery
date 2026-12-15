@@ -4,6 +4,17 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.11.2] - 2026-12-15
+
+### Fixed
+
+- The Ship Gate now verifies checks against the routed GitHub Actions workflow ID or its reference, so a similarly named workflow cannot satisfy the gate accidentally.
+
+### Changed
+
+- Clarified when Watch and Babysit use the Ship Gate and how they report failures on the base branch.
+- Updated the Windows authority host to Windows App SDK 2.7.2 and refreshed the repository's CodeQL action pins.
+
 ## [1.11.1] - 2026-12-13
 
 ### Fixed
