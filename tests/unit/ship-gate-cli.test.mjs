@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
+import { createDeliveryWorkflowController } from "../../scripts/lib/delivery-workflow-controller.mjs";
 import { snapshotIntegritySha256 } from "../../scripts/lib/snapshot-schema.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
@@ -211,4 +212,50 @@ test("ship-gate fails closed on an unknown workflow", () => {
   ]);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /unknown_workflow/);
+});
+
+function runCheckpointGate(workflow, extraArgs = []) {
+  const snapshot = writeSnapshot();
+  const checkpoint = snapshot + ".checkpoint.json";
+  const controller = createDeliveryWorkflowController({
+    workflow, repo: "Wibias/github-delivery", pr: 42, headSha: "head123",
+    graph: { ROUTE: ["DONE"], DONE: [] }, startPhase: "ROUTE",
+  });
+  writeFileSync(checkpoint, JSON.stringify(controller.snapshot()), "utf8");
+  return runShipGate(snapshot, ["--checkpoint", checkpoint, ...extraArgs]);
+}
+
+test("ship-gate binds a checkpoint ID to its reference without granting authority", () => {
+  for (const args of [[], ["--workflow", "references/watch-pr.md"], ["--workflow", "watch-pr"]]) {
+    const result = runCheckpointGate("watch-pr", args);
+    assert.equal(result.status, 2, result.stderr);
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.workflow, "references/watch-pr.md");
+    assert.equal(output.authoritative, false);
+    assert.equal(output.mutationMode, "read-only");
+    assert.equal(output.ready, false);
+  }
+});
+
+test("ship-gate rejects mismatches, missing mode contracts and incompatible modes", () => {
+  for (const [workflow, args, reason] of [
+    ["status", ["--workflow", "watch-pr"], /controller_workflow_conflict/],
+    ["status", ["--mutation-mode", "maintainer"], /mode_denied_by_workflow/],
+    ["agent-brief", ["--workflow", "status"], /unknown_workflow/],
+  ]) {
+    const result = runCheckpointGate(workflow, args);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, reason);
+  }
+});
+
+test("ship-gate accepts the short workflow IDs forwarded by ci-wait", () => {
+  for (const [name, mode] of [["watch-pr", "read-only"], ["merge-pr", "maintainer"]]) {
+    const result = runShipGate(writeSnapshot(), ["--workflow", name, "--mutation-mode", mode]);
+    assert.equal(result.status, 2, result.stderr);
+    const replay = JSON.parse(result.stdout);
+    assert.equal(replay.authoritative, false);
+    assert.equal(replay.mutationMode, mode);
+  }
 });

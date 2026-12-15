@@ -26,7 +26,7 @@ import {
 } from "./lib/snapshot-input.mjs";
 import { shipGateFailureOutput } from "./lib/ship-gate-failure.mjs";
 import { combineShipGateResults } from "./lib/ship-gate-policy.mjs";
-import { validateWorkflowMutationMode } from "./lib/workflow-mode.mjs";
+import { validateWorkflowMutationMode, workflowModeReference } from "./lib/workflow-mode.mjs";
 import { ownedHelperEffect } from "./lib/watchdog-evidence-registry.mjs";
 
 const usage =
@@ -41,11 +41,12 @@ try {
     failureStage = "checkpoint_read";
     const controller = readDeliveryWorkflowCheckpoint(args.checkpointPath);
     const bound = bindSnapshotGateToController({ gate: args, controller });
-    args = {
-      ...args,
-      ...bound,
-      workflow: args.workflow || controller.workflow || null,
-    };
+    const workflow = workflowModeReference(controller.workflow);
+    if (!workflow) throw new Error("unknown_workflow");
+    if (args.workflow && workflowModeReference(args.workflow) !== workflow) {
+      throw new Error("controller_workflow_conflict");
+    }
+    args = { ...args, ...bound, workflow };
   }
   failureStage = "argument_validation";
   if (args.workflow) {
