@@ -112,8 +112,7 @@ function authorizeMutationRequest(loaded, request, context) {
     throw new Error("mutation_checkpoint_head_mismatch");
   }
 
-  const workflowPath = `references/${snapshot.workflow}.md`;
-  const workflowModes = allowedMutationModes(workflowPath);
+  const workflowModes = allowedMutationModes(snapshot.workflow);
   if (
     workflowModes &&
     !workflowModes.includes(String(request?.mutationMode || "read-only").toLowerCase())

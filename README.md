@@ -548,7 +548,7 @@ For ordinary runtime-relevant PRs this keeps full `npm run check` executions at 
 
 The unit/eval suite proves deterministic contracts. An explicitly opted-in fixture repository exercises the real GitHub lifecycle with immutable repository-identity binding before the first mutation. Fixture diffs force the scoped Node 22 and Windows Authority compatibility lanes.
 
-See [`docs/live-integration.md`](docs/live-integration.md) and [`docs/live-github-integration.md`](docs/live-github-integration.md).
+See [`docs/live-integration.md`](https://github.com/Wibias/github-delivery/blob/main/docs/live-integration.md) and [`docs/live-github-integration.md`](https://github.com/Wibias/github-delivery/blob/main/docs/live-github-integration.md).
 
 ---
 
