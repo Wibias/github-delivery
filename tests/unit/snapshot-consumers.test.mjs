@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   readValidatedSnapshot,
   validateSnapshot,
@@ -180,7 +180,7 @@ test("rejects mismatched, stale, incomplete, and internally inconsistent snapsho
 });
 
 test("reads and validates a snapshot file", () => {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-snapshot-"));
+  const directory = tempFixture("github-delivery-snapshot-");
   const path = join(directory, "snapshot.json");
   writeFileSync(path, JSON.stringify(snapshot()), "utf8");
   const result = readValidatedSnapshot({

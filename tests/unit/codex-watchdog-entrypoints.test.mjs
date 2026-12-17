@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   runCodexWatchdogHook,
   statePathForSession,
@@ -23,13 +23,13 @@ function runHookCli(input) {
     timeout: 15_000,
     env: {
       ...process.env,
-      GITHUB_DELIVERY_WATCHDOG_STATE_DIR: mkdtempSync(join(tmpdir(), "gd-hook-cli-")),
+      GITHUB_DELIVERY_WATCHDOG_STATE_DIR: tempFixture("gd-hook-cli-"),
     },
   });
 }
 
 test("hook entrypoint persists only compact watchdog state between events", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-watchdog-test-"));
+  const root = tempFixture("gd-watchdog-test-");
   const input = {
     hook_event_name: "PreToolUse",
     session_id: "session/one",
@@ -51,7 +51,7 @@ test("hook entrypoint persists only compact watchdog state between events", () =
 });
 
 test("SessionEnd removes persisted hook state", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-watchdog-test-"));
+  const root = tempFixture("gd-watchdog-test-");
   const common = { session_id: "session-two", turn_id: "turn-1" };
   runCodexWatchdogHook(
     {

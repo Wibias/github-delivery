@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { resolveNpmCli } from "../../scripts/lib/npm-cli.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
@@ -54,7 +54,7 @@ function assertRejected(result, probe, label = probe.name) {
 test("installed Windows trace bins execute through canonical and aliased package paths", {
   skip: process.platform !== "win32",
 }, () => {
-  const workspace = mkdtempSync(join(tmpdir(), "github-delivery-trace-bin-"));
+  const workspace = tempFixture("github-delivery-trace-bin-");
   const packDir = join(workspace, "pack");
   const prefix = join(workspace, "prefix");
   mkdirSync(packDir, { recursive: true });

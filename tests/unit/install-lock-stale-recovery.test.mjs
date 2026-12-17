@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { withExclusiveInstallLock } from "../../scripts/lib/install-lock.mjs";
 
 function lockToken(pid, hex = "a") {
@@ -11,7 +11,7 @@ function lockToken(pid, hex = "a") {
 }
 
 test("exclusive install lock reclaims a lock owned by a process that no longer exists", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-install-lock-stale-"));
+  const root = tempFixture("gd-install-lock-stale-");
   const lockPath = join(root, "install.lock");
   writeFileSync(lockPath, lockToken(424242));
 
@@ -26,7 +26,7 @@ test("exclusive install lock reclaims a lock owned by a process that no longer e
 });
 
 test("exclusive install lock keeps a lock whose owner process is still alive", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-install-lock-live-"));
+  const root = tempFixture("gd-install-lock-live-");
   const lockPath = join(root, "install.lock");
   const token = lockToken(424242, "b");
   writeFileSync(lockPath, token);
@@ -39,7 +39,7 @@ test("exclusive install lock keeps a lock whose owner process is still alive", (
 });
 
 test("exclusive install lock never reclaims an unrecognized lock token", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-install-lock-unknown-"));
+  const root = tempFixture("gd-install-lock-unknown-");
   const lockPath = join(root, "install.lock");
   writeFileSync(lockPath, "foreign-holder\n");
 

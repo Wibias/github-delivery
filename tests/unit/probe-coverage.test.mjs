@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { validateProbeEvidence, validateProbeEvidenceRecord } from "../../scripts/lib/probe-evidence.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
@@ -23,7 +23,7 @@ function oauthScope() {
 }
 
 function writeJson(data) {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-probe-"));
+  const directory = tempFixture("github-delivery-probe-");
   const path = join(directory, "data.json");
   writeFileSync(path, JSON.stringify(data), "utf8");
   return path;

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
+
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const COMMAND = join(ROOT, "scripts", "verify-review-verdict-completion.mjs");
@@ -11,7 +12,7 @@ const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const RUN = "rr-42-test";
 
 function fixture(name, value) {
-  const dir = mkdtempSync(join(tmpdir(), "gd-review-completion-"));
+  const dir = tempFixture("gd-review-completion-");
   const path = join(dir, name);
   writeFileSync(path, JSON.stringify(value), "utf8");
   return path;

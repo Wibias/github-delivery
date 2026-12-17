@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   activationReceiptPath,
   readActivationReceipt,
@@ -46,7 +45,7 @@ test("watchdog selection prefers stream, then trusted hooks, then truthful degra
 });
 
 test("activation receipt is dry-run safe, non-sensitive, and idempotent", () => {
-  const codexHome = mkdtempSync(join(tmpdir(), "gd-activation-receipt-"));
+  const codexHome = tempFixture("gd-activation-receipt-");
   const path = activationReceiptPath({ codexHome });
   const clock = () => new Date("2026-08-11T06:30:00.000Z");
   const desired = {

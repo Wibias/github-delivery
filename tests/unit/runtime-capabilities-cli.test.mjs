@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
+
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const COMMAND = join(ROOT, "scripts", "runtime-capabilities.mjs");
 
 function fixture(input) {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-capabilities-"));
+  const directory = tempFixture("github-delivery-capabilities-");
   const path = join(directory, "input.json");
   writeFileSync(path, JSON.stringify(input), "utf8");
   return path;

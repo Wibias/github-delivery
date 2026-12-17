@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { executeLifecycleMutationRequest } from "../../scripts/lib/github-lifecycle-mutation-broker.mjs";
 import {
   createFileRewriteBaselineStore,
@@ -138,7 +138,7 @@ test("a timed-out push whose remote moved to a third tip is unknown", () => {
 });
 
 test("a successful push still consumes the baseline after a stale empty lock is reclaimed", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-push-lock-"));
+  const root = tempFixture("gd-rewrite-push-lock-");
   const filePath = join(root, "rewrite-baselines.json");
   const store = createFileRewriteBaselineStore({
     path: filePath,

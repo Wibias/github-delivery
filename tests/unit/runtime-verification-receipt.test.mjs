@@ -1,16 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { evaluateRuntimeVerificationReceipt } from "../../scripts/runtime-verification-receipt.mjs";
 
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const OTHER_HEAD = "89abcdef0123456789abcdef0123456789abcdef";
 
 async function receipt(overrides = {}) {
-  const directory = await mkdtemp(path.join(tmpdir(), "gd-runtime-receipt-"));
+  const directory = tempFixture("gd-runtime-receipt-");
   const file = path.join(directory, "receipt.json");
   await writeFile(file, JSON.stringify({
     schema_version: 1,

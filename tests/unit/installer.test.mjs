@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { parseInstallArgs } from "../../scripts/install-skill.mjs";
 import {
   applyInstallation,
@@ -99,7 +99,7 @@ test("self-update rejects source, restore, and downgrade escape hatches", () => 
 test("default install source follows the package root, not the process cwd", () => {
   const packageRoot = resolve("/virtual/package/github-delivery");
   const previousCwd = process.cwd();
-  const stray = mkdtempSync(join(tmpdir(), "gd-install-cwd-"));
+  const stray = tempFixture("gd-install-cwd-");
   try {
     process.chdir(stray);
     const options = parseInstallArgs([], { installedRoot: packageRoot });
@@ -120,10 +120,10 @@ test("explicit --source still wins over the package dist default", () => {
 });
 
 test("missing packaged dist falls back to the bundle root, not cwd", () => {
-  const packageRoot = mkdtempSync(join(tmpdir(), "gd-install-no-dist-"));
+  const packageRoot = tempFixture("gd-install-no-dist-");
   skill(packageRoot, "0.1.0");
   const previousCwd = process.cwd();
-  const stray = mkdtempSync(join(tmpdir(), "gd-install-stray-"));
+  const stray = tempFixture("gd-install-stray-");
   try {
     process.chdir(stray);
     const options = parseInstallArgs([], { installedRoot: packageRoot });
@@ -136,7 +136,7 @@ test("missing packaged dist falls back to the bundle root, not cwd", () => {
 });
 
 test("packaged dist wins over the bundle root when it exists", () => {
-  const packageRoot = mkdtempSync(join(tmpdir(), "gd-install-with-dist-"));
+  const packageRoot = tempFixture("gd-install-with-dist-");
   skill(packageRoot, "0.1.0");
   const packaged = join(packageRoot, "dist", "github-delivery");
   skill(packaged, "0.1.0");
@@ -145,7 +145,7 @@ test("packaged dist wins over the bundle root when it exists", () => {
 });
 
 test("explicit --source does not fall back when the path is missing", () => {
-  const packageRoot = mkdtempSync(join(tmpdir(), "gd-install-explicit-source-"));
+  const packageRoot = tempFixture("gd-install-explicit-source-");
   skill(packageRoot, "0.1.0");
   const source = resolve(packageRoot, "custom-source");
   const options = parseInstallArgs(["--source", source], { installedRoot: packageRoot });
@@ -154,7 +154,7 @@ test("explicit --source does not fall back when the path is missing", () => {
 });
 
 test("plans a new install without mutating the target", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   skill(source, "0.1.0");
@@ -165,7 +165,7 @@ test("plans a new install without mutating the target", () => {
 });
 
 test("plans upgrades and blocks downgrades unless explicitly allowed", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   skill(source, "0.2.0");
@@ -177,7 +177,7 @@ test("plans upgrades and blocks downgrades unless explicitly allowed", () => {
 });
 
 test("same-version identical installs are idempotent no-ops", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   skill(source, "0.2.0", "identical");
@@ -196,7 +196,7 @@ test("same-version identical installs are idempotent no-ops", () => {
 });
 
 test("same-version installs with different payloads fail closed even with force", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   skill(source, "0.2.0", "source");
@@ -212,7 +212,7 @@ test("same-version installs with different payloads fail closed even with force"
 });
 
 test("internal legacy migration mode backs up and replaces a recognized same-version manifestless target", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -239,7 +239,7 @@ test("internal legacy migration mode backs up and replaces a recognized same-ver
 });
 
 test("legacy migration mode does not authorize an arbitrary same-version target", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   skill(source, "0.2.0", "managed");
@@ -251,7 +251,7 @@ test("legacy migration mode does not authorize an arbitrary same-version target"
 });
 
 test("classifies symlink targets as conflicts", { skip: process.platform === "win32" }, () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const linked = join(root, "linked");
   const target = join(root, "target");
@@ -265,7 +265,7 @@ test("classifies symlink targets as conflicts", { skip: process.platform === "wi
 
 
 test("apply creates missing target parents for a new install", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "nested", "skills", "github-delivery");
   skill(source, "0.1.0", "fresh");
@@ -274,7 +274,7 @@ test("apply creates missing target parents for a new install", () => {
 });
 
 test("apply creates a backup before replacing and restore reverses it", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -291,7 +291,7 @@ test("apply creates a backup before replacing and restore reverses it", () => {
 });
 
 test("apply stages the new tree before displacing the live target", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -318,7 +318,7 @@ test("apply stages the new tree before displacing the live target", () => {
 });
 
 test("recover completes a crash between target displace and staging rename", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -345,7 +345,7 @@ test("recover completes a crash between target displace and staging rename", () 
 });
 
 test("a later apply recovers an interrupted displace before copying again", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -371,7 +371,7 @@ test("a later apply recovers an interrupted displace before copying again", () =
 });
 
 test("recover does not promote a unique staging directory when there is no journal", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const target = join(root, "target");
   const staging = join(root, `.github-delivery-staging-target-${process.pid}-1-0`);
   mkdirSync(staging);
@@ -384,7 +384,7 @@ test("recover does not promote a unique staging directory when there is no journ
 });
 
 test("recover does not promote a partial staging tree after a crash during a fresh installation copy", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   skill(source, "0.2.0", "complete");
@@ -416,7 +416,7 @@ test("recover does not promote a partial staging tree after a crash during a fre
 });
 
 test("failed staging copy does not displace the live target", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -444,7 +444,7 @@ test("failed staging copy does not displace the live target", () => {
 });
 
 test("restore keeps the live target if the backup cannot be swapped in", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -469,7 +469,7 @@ test("restore keeps the live target if the backup cannot be swapped in", () => {
 });
 
 test("recover completes a crash after restore moves the live target aside", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -499,7 +499,7 @@ test("recover completes a crash after restore moves the live target aside", () =
 });
 
 test("recover completes after a crash during journal replacement", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -541,7 +541,7 @@ test("recover completes after a crash during journal replacement", () => {
 });
 
 test("recover does not promote unverified staging after a truncated journal", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -575,7 +575,7 @@ test("recover does not promote unverified staging after a truncated journal", ()
 });
 
 test("apply refuses a concurrent mutation of the same target", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");
@@ -602,7 +602,7 @@ test("apply refuses a concurrent mutation of the same target", () => {
 });
 
 test("restore refuses a concurrent mutation of the same target", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-install-test-"));
+  const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const target = join(root, "target");
   const backups = join(root, "backups");

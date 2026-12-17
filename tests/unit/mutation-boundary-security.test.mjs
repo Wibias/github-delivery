@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { validateMutationBoundaryTree } from "../../scripts/lib/mutation-boundary-security.mjs";
 
 function fixture(path, source) {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-mutation-boundary-"));
+  const root = tempFixture("github-delivery-mutation-boundary-");
   const target = join(root, path);
   mkdirSync(join(target, ".."), { recursive: true });
   writeFileSync(target, source, "utf8");

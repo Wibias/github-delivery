@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
+import { tempFixture } from '../helpers/temp-fixture.mjs';
 import {
   DEFAULT_CI_ESTIMATE_MS,
   DEFAULT_CI_POLL_MS,
@@ -70,7 +70,7 @@ test('pending summary selects the actual longest running current check without r
 });
 
 test('corrupt timing history falls back to empty and valid history saves atomically', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'gd-ci-wait-'));
+  const dir = tempFixture('gd-ci-wait-');
   const file = path.join(dir, 'nested', 'history.json');
   await writeFile(path.join(dir, 'corrupt.json'), '{oops', 'utf8');
   assert.deepEqual(await loadTimingHistory(path.join(dir, 'corrupt.json')), {});

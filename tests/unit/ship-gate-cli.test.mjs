@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { createDeliveryWorkflowController } from "../../scripts/lib/delivery-workflow-controller.mjs";
 import { snapshotIntegritySha256 } from "../../scripts/lib/snapshot-schema.mjs";
 
@@ -15,7 +15,7 @@ function source(required = true) {
 }
 
 function writeSnapshot() {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-ship-gate-"));
+  const directory = tempFixture("github-delivery-ship-gate-");
   const path = join(directory, "snapshot.json");
   const snapshot = {
     schemaVersion: 1,

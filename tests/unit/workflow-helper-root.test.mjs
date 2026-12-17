@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
+
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
-const foreignCwd = mkdtempSync(join(tmpdir(), "gd-workflow-helper-root-"));
+const foreignCwd = tempFixture("gd-workflow-helper-root-");
 
 function run(script, args) {
   return spawnSync(process.execPath, [join(repoRoot, "scripts", script), ...args], {

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { buildDistribution } from "../../scripts/lib/distribution.mjs";
 
 test("release distribution bundles the Windows authority host", () => {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-authority-dist-"));
+  const root = tempFixture("github-delivery-authority-dist-");
   const host = join(root, "authority-host", "windows", "GitHubDeliveryAuthority");
   mkdirSync(host, { recursive: true });
 

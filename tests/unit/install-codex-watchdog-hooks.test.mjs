@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   installCodexWatchdogHooks,
 } from "../../scripts/install-codex-watchdog-hooks.mjs";
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "gd-codex-hooks-"));
+  const root = tempFixture("gd-codex-hooks-");
   return {
     root,
     hooksPath: join(root, "hooks.json"),

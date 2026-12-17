@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   createFileRewriteBaselineStore,
   createMemoryRewriteBaselineStore,
@@ -133,7 +133,7 @@ test("a corrupt rewrite baseline file is unreadable rather than missing", () => 
 });
 
 test("concurrent creates keep both rewrite baselines", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-create-"));
+  const root = tempFixture("gd-rewrite-create-");
   const filePath = join(root, "rewrite-baselines.json");
   const scopeA = { ...SCOPE, branch: "feature/a" };
   const scopeB = { ...SCOPE, branch: "feature/b" };
@@ -152,7 +152,7 @@ test("concurrent creates keep both rewrite baselines", async () => {
 });
 
 test("concurrent consumes cannot resurrect a deleted rewrite baseline", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-consume-"));
+  const root = tempFixture("gd-rewrite-consume-");
   const filePath = join(root, "rewrite-baselines.json");
   const scopeA = { ...SCOPE, branch: "feature/a" };
   const scopeB = { ...SCOPE, branch: "feature/b" };
@@ -180,7 +180,7 @@ test("concurrent consumes cannot resurrect a deleted rewrite baseline", async ()
 });
 
 test("concurrent create and consume keep the created baseline and drop the consumed one", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-mix-"));
+  const root = tempFixture("gd-rewrite-mix-");
   const filePath = join(root, "rewrite-baselines.json");
   const consumeScope = { ...SCOPE, branch: "feature/consume" };
   const createScope = { ...SCOPE, branch: "feature/create" };
@@ -328,7 +328,7 @@ async function runStaleTakeover({
 }
 
 test("stale lock takeover cannot drop a newly created baseline", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-stale-drop-"));
+  const root = tempFixture("gd-rewrite-stale-drop-");
   const filePath = join(root, "rewrite-baselines.json");
   const stalledScope = { ...SCOPE, branch: "feature/stalled" };
   const takeoverScope = { ...SCOPE, branch: "feature/takeover" };
@@ -349,7 +349,7 @@ test("stale lock takeover cannot drop a newly created baseline", async () => {
 });
 
 test("stale lock takeover cannot resurrect a consumed baseline", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-stale-resurrect-"));
+  const root = tempFixture("gd-rewrite-stale-resurrect-");
   const filePath = join(root, "rewrite-baselines.json");
   const scopeA = { ...SCOPE, branch: "feature/a" };
   const scopeB = { ...SCOPE, branch: "feature/b" };
@@ -378,7 +378,7 @@ function ageLockFile(lockPath) {
 }
 
 test("a stale empty lock file can be reclaimed", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-empty-lock-"));
+  const root = tempFixture("gd-rewrite-empty-lock-");
   const filePath = join(root, "rewrite-baselines.json");
   const store = createFileRewriteBaselineStore({
     path: filePath,
@@ -395,7 +395,7 @@ test("a stale empty lock file can be reclaimed", () => {
 });
 
 test("a stale truncated lock file can be reclaimed", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-trunc-lock-"));
+  const root = tempFixture("gd-rewrite-trunc-lock-");
   const filePath = join(root, "rewrite-baselines.json");
   const store = createFileRewriteBaselineStore({
     path: filePath,
@@ -411,7 +411,7 @@ test("a stale truncated lock file can be reclaimed", () => {
 });
 
 test("stale lock takeover after the last ownership check cannot drop a created baseline", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-stale-rename-drop-"));
+  const root = tempFixture("gd-rewrite-stale-rename-drop-");
   const filePath = join(root, "rewrite-baselines.json");
   const stalledScope = { ...SCOPE, branch: "feature/stalled" };
   const takeoverScope = { ...SCOPE, branch: "feature/takeover" };
@@ -432,7 +432,7 @@ test("stale lock takeover after the last ownership check cannot drop a created b
 });
 
 test("stale lock takeover after the last ownership check cannot resurrect a consumed baseline", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-stale-rename-resurrect-"));
+  const root = tempFixture("gd-rewrite-stale-rename-resurrect-");
   const filePath = join(root, "rewrite-baselines.json");
   const scopeA = { ...SCOPE, branch: "feature/a" };
   const scopeB = { ...SCOPE, branch: "feature/b" };

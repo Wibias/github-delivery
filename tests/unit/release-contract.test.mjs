@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   createSpdxSbom,
   readGitCommitCreated,
@@ -18,7 +18,7 @@ import { validateSpdx23Document } from "../../scripts/lib/spdx-23-validate.mjs";
 import { verifyReleaseSource } from "../../scripts/verify-release-source.mjs";
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-release-"));
+  const root = tempFixture("github-delivery-release-");
   const dist = join(root, "dist");
   mkdirSync(join(dist, "github-delivery"), { recursive: true });
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "github-delivery", version: "0.1.0" }));
