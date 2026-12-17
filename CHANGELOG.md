@@ -4,6 +4,13 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.11.3] - 2026-12-17
+
+### Fixed
+
+- The test suite now removes temporary fixtures after normal completion, test failures, timeouts, and cancellation without sweeping unrelated temporary files.
+- The Git spawn test uses a valid temporary working directory on Windows and still verifies execution without a shell.
+
 ## [1.11.2] - 2026-12-15
 
 ### Fixed
