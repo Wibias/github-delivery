@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   assessVerdictFreshness,
   findVerdictPublication,
@@ -30,14 +30,14 @@ function comment(body, id = 42) {
 }
 
 function writeComments(comments) {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-verdict-"));
+  const directory = tempFixture("github-delivery-verdict-");
   const path = join(directory, "comments.json");
   writeFileSync(path, JSON.stringify(comments), "utf8");
   return path;
 }
 
 function writeBody(body) {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-verdict-body-"));
+  const directory = tempFixture("github-delivery-verdict-body-");
   const path = join(directory, "body.md");
   writeFileSync(path, body, "utf8");
   return path;

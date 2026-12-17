@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { resolveNpmCli } from "../../scripts/lib/npm-cli.mjs";
 
 function fixtureRoot() {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-npm-cli-"));
+  const root = tempFixture("github-delivery-npm-cli-");
   mkdirSync(join(root, "bin"), { recursive: true });
   return root;
 }

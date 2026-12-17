@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   createAgentDebugTraceRecorder,
   debugTraceEnabled,
@@ -24,7 +23,7 @@ test("agent debug tracing remains explicit opt-in and provider-tagged", () => {
   assert.equal(debugTraceEnabled({ GITHUB_DELIVERY_DEBUG_TRACE: "1" }), true);
   assert.equal(debugTraceEnabled({ GITHUB_DELIVERY_DEBUG_TRACE: "true" }), true);
 
-  const stateDir = mkdtempSync(join(tmpdir(), "gd-agent-debug-trace-"));
+  const stateDir = tempFixture("gd-agent-debug-trace-");
   const disabled = createAgentDebugTraceRecorder({ env: {}, stateDir, provider: "grok" });
   assert.equal(disabled.enabled, false);
   assert.equal(disabled.path, null);

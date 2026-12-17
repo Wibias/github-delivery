@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   configureAuthorityHostStartup,
   planAuthorityHostUpdate,
@@ -195,7 +195,7 @@ test("explicit install opt-in overrides disabled planning without changing autho
 });
 
 test("reconcile refuses a concurrent Authority install on the same root", async () => {
-  const home = mkdtempSync(join(tmpdir(), "gd-authority-lock-"));
+  const home = tempFixture("gd-authority-lock-");
   const local = join(home, "AppData", "Local");
   const root = join(local, "GitHubDeliveryAuthority");
   mkdirSync(root, { recursive: true });

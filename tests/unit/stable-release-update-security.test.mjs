@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   compareInstalledManifest,
   parseChecksums,
@@ -58,7 +58,7 @@ function dirtyInstalledDependencies() {
 }
 
 function legacySkill(version) {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-legacy-update-"));
+  const root = tempFixture("github-delivery-legacy-update-");
   mkdirSync(join(root, "scripts"), { recursive: true });
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "github-delivery", version }, null, 2));
   writeFileSync(join(root, "SKILL.md"), "---\nname: github-delivery\ndescription: legacy fixture\n---\n");

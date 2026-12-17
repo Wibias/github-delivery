@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   createDeliveryWorkflowController,
   readDeliveryWorkflowCheckpoint,
@@ -163,7 +162,7 @@ test("checkpoint resume retains route phase blockers budgets and attempt counter
   c.observeCycle({});
   c.recordEvidenceAction();
 
-  const dir = mkdtempSync(join(tmpdir(), "gd-controller-"));
+  const dir = tempFixture("gd-controller-");
   const path = join(dir, "checkpoint.json");
   writeDeliveryWorkflowCheckpoint(path, c.snapshot());
   const saved = readDeliveryWorkflowCheckpoint(path);

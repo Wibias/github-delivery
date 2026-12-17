@@ -1,12 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  mkdtemp,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
+import { tempFixture } from '../helpers/temp-fixture.mjs';
 import {
   evaluateCodexNativeMemoryDrift,
   readCodexNativeMemoryDrift,
@@ -134,7 +131,7 @@ test('drift guard is not applicable when Agent Hub recall hook is absent', () =>
 });
 
 test('read drift guard is read-only and reports malformed managed config as invalid', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'github-delivery-memory-drift-'));
+  const root = tempFixture('github-delivery-memory-drift-');
   await writeFile(
     join(root, 'config.toml'),
     '[features]\nmemories = "yes"\n',

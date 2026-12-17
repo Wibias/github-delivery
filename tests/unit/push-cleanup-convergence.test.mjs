@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { executeLifecycleMutationRequest } from "../../scripts/lib/github-lifecycle-mutation-broker.mjs";
 import {
   createFileRewriteBaselineStore,
@@ -200,7 +199,7 @@ test("rewrite baseline consume is compare-and-swap when an expected SHA is suppl
 });
 
 test("file baseline CAS round trip uses native filesystem semantics", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-rewrite-publish-"));
+  const root = tempFixture("gd-rewrite-publish-");
   const store = createFileRewriteBaselineStore({
     path: join(root, "rewrite-baselines.json"),
   });

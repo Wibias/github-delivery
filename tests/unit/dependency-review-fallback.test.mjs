@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { evaluateDependencyReviewFallback } from "../../scripts/lib/dependency-review-fallback.mjs";
 
 function fixture(packageJson = { name: "fixture", version: "1.0.0" }) {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-dependency-review-"));
+  const root = tempFixture("github-delivery-dependency-review-");
   writeFileSync(join(root, "package.json"), JSON.stringify(packageJson, null, 2) + "\n");
   return root;
 }

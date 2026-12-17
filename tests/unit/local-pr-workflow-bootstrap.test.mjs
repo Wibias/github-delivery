@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflowBrief = join(repoRoot, "scripts", "workflow-brief.mjs");
@@ -30,7 +31,7 @@ function bootstrap(stateDir, head = HEAD) {
 }
 
 test("local PR workflow brief creates and resumes one deterministic head-bound checkpoint", () => {
-  const stateDir = mkdtempSync(join(tmpdir(), "gd-local-pr-bootstrap-"));
+  const stateDir = tempFixture("gd-local-pr-bootstrap-");
 
   const first = bootstrap(stateDir);
   assert.equal(first.status, 0, first.stderr);
@@ -75,14 +76,14 @@ test("local PR workflow brief creates and resumes one deterministic head-bound c
 });
 
 test("local PR workflow brief fails closed without repository and routed-head identity", () => {
-  const stateDir = mkdtempSync(join(tmpdir(), "gd-local-pr-bootstrap-missing-"));
+  const stateDir = tempFixture("gd-local-pr-bootstrap-missing-");
   const result = run(workflowBrief, ["create-pr-from-local-work"], stateDir);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /create-pr-from-local-work requires --repo and --head/);
 });
 
 test("Codex usage measures generated deltas without charging repeated cached input", () => {
-  const directory = mkdtempSync(join(tmpdir(), "gd-usage-samples-"));
+  const directory = tempFixture("gd-usage-samples-");
   const file = join(directory, "rollout.jsonl");
   const path = JSON.parse(bootstrap(directory).stdout).controller.checkpointPath;
   const observe = (turn) => run(controller, ["usage", path, "--compact", "--codex-rollout", file, "--turn", turn], directory);

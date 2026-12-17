@@ -5,11 +5,11 @@ import {
   sign,
 } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { authorityScopeSha256 } from "../../scripts/lib/authority-scope.mjs";
 import { mergeReviewEvidenceForSnapshot } from "../../scripts/lib/merge-review-evidence.mjs";
 import { stampReviewVerdictRequest } from "../../scripts/lib/review-verdict-marker.mjs";
@@ -71,7 +71,7 @@ function trustedVerdictFixture({
   scopePr = 42,
   grantHead = HEAD,
 } = {}) {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-verdict-provenance-"));
+  const directory = tempFixture("github-delivery-verdict-provenance-");
   const commentsPath = join(directory, "comments.json");
   const publicKeyPath = join(directory, "authority.pem");
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -130,7 +130,7 @@ function trustedVerdictFixture({
 }
 
 function unsignedFixture(login = "Wibias") {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-verdict-unsigned-"));
+  const directory = tempFixture("github-delivery-verdict-unsigned-");
   const commentsPath = join(directory, "comments.json");
   const publicKeyPath = join(directory, "authority.pem");
   const { publicKey } = generateKeyPairSync("ed25519");

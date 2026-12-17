@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 
@@ -12,7 +13,7 @@ function source(required = true) {
 }
 
 function writeSnapshot() {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-cli-"));
+  const directory = tempFixture("github-delivery-cli-");
   const path = join(directory, "snapshot.json");
   const snapshot = {
     schemaVersion: 1,

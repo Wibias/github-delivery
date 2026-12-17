@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { runCodexWatchdogHook } from "../../scripts/codex-watchdog-hook.mjs";
 import { createAppServerWatchdogRouter } from "../../scripts/lib/codex-app-server-watchdog-proxy.mjs";
 
@@ -86,7 +84,7 @@ function runHookRead(index, state, options) {
 import * as hookModule from "../../scripts/lib/codex-watchdog-hook.mjs";
 
 test("hook persistence isolates turn IDs within one session", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-turn-isolation-"));
+  const root = tempFixture("gd-turn-isolation-");
   const common = {
     hook_event_name: "PreToolUse",
     session_id: "shared-session",

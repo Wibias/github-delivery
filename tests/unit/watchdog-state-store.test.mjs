@@ -3,18 +3,17 @@ import { spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   runCodexWatchdogHook,
   statePathForProtocolQuarantine,
@@ -127,7 +126,7 @@ function runHookProcess(input, stateRoot) {
 }
 
 test("hook persistence isolates agents inside the same session and turn", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-agent-isolation-"));
+  const root = tempFixture("gd-agent-isolation-");
   const common = { sessionId: "session-agent", turnId: "turn-agent", path: "README.md" };
 
   const agentA = runCodexWatchdogHook(readInput({ ...common, agentId: "agent-a" }), {
@@ -145,7 +144,7 @@ test("hook persistence isolates agents inside the same session and turn", () => 
 });
 
 test("concurrent hook processes do not lose evidence increments", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-concurrent-state-"));
+  const root = tempFixture("gd-concurrent-state-");
   const sessionId = "session-concurrent";
   const turnId = "turn-concurrent";
   const count = 6;
@@ -176,7 +175,7 @@ test("concurrent hook processes do not lose evidence increments", async () => {
 });
 
 test("fresh locks are respected and stale locks recover", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-lock-state-"));
+  const root = tempFixture("gd-lock-state-");
   const input = readInput({
     sessionId: "session-lock",
     turnId: "turn-lock",
@@ -210,7 +209,7 @@ test("fresh locks are respected and stale locks recover", () => {
 });
 
 test("stale lock steal does not let the original holder unlink or overwrite the stealer", async () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-lock-fence-"));
+  const root = tempFixture("gd-lock-fence-");
   const scope = { sessionId: "session-fence", turnId: "turn-fence", agentId: "main" };
   const statePath = watchdogStatePath(root, scope);
   const lockPath = `${statePath}.lock`;
@@ -270,7 +269,7 @@ test("stale lock steal does not let the original holder unlink or overwrite the 
 });
 
 test("malformed persisted state fails explicitly instead of silently disabling protection", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-malformed-state-"));
+  const root = tempFixture("gd-malformed-state-");
   const input = readInput({
     sessionId: "session-malformed",
     turnId: "turn-malformed",
@@ -288,7 +287,7 @@ test("malformed persisted state fails explicitly instead of silently disabling p
 
 test("symlinked state roots and state files fail closed on POSIX", () => {
   if (process.platform === "win32") return;
-  const parent = mkdtempSync(join(tmpdir(), "gd-symlink-state-"));
+  const parent = tempFixture("gd-symlink-state-");
   const targetRoot = join(parent, "target-root");
   const linkedRoot = join(parent, "linked-root");
   mkdirSync(targetRoot, { mode: 0o700 });
@@ -304,7 +303,7 @@ test("symlinked state roots and state files fail closed on POSIX", () => {
     /symlink/i,
   );
 
-  const safeRoot = mkdtempSync(join(tmpdir(), "gd-symlink-file-"));
+  const safeRoot = tempFixture("gd-symlink-file-");
   const statePath = statePathForSession(safeRoot, input.session_id, input.turn_id);
   mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 });
   const targetFile = join(parent, "outside-state.json");
@@ -318,7 +317,7 @@ test("symlinked state roots and state files fail closed on POSIX", () => {
 });
 
 test("SessionEnd removes every turn and agent state under the hashed session directory", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-session-cleanup-"));
+  const root = tempFixture("gd-session-cleanup-");
   const sessionId = "session-cleanup";
   runCodexWatchdogHook(
     readInput({ sessionId, turnId: "turn-a", agentId: "agent-a", path: "a" }),
@@ -340,7 +339,7 @@ test("SessionEnd removes every turn and agent state under the hashed session dir
 });
 
 test("protocol stalls quarantine the same model across turns and SessionEnd until the model changes", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-session-quarantine-"));
+  const root = tempFixture("gd-session-quarantine-");
   const sessionId = "session-quarantine";
   const stalled = runCodexWatchdogHook(
     {
@@ -409,7 +408,7 @@ test("protocol stalls quarantine the same model across turns and SessionEnd unti
 });
 
 test("empty-model quarantine does not block a later named model change", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-empty-model-quarantine-"));
+  const root = tempFixture("gd-empty-model-quarantine-");
   const sessionId = "session-empty-model";
   const stalled = runCodexWatchdogHook(
     {
@@ -439,7 +438,7 @@ test("empty-model quarantine does not block a later named model change", () => {
 });
 
 test("named-model quarantine still blocks a prompt that omits model", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-omit-model-quarantine-"));
+  const root = tempFixture("gd-omit-model-quarantine-");
   const sessionId = "session-omit-model";
   const stalled = runCodexWatchdogHook(
     {
@@ -469,7 +468,7 @@ test("named-model quarantine still blocks a prompt that omits model", () => {
 });
 
 test("SubagentStop protocol stalls do not quarantine the parent task", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-subagent-quarantine-"));
+  const root = tempFixture("gd-subagent-quarantine-");
   const sessionId = "session-subagent-quarantine";
   const stopped = runCodexWatchdogHook(
     {
@@ -500,7 +499,7 @@ test("SubagentStop protocol stalls do not quarantine the parent task", () => {
 });
 
 test("repeated paired tool-protocol blocks quarantine a root task", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-paired-protocol-quarantine-"));
+  const root = tempFixture("gd-paired-protocol-quarantine-");
   const sessionId = "session-paired-protocol";
   const stopped = runCodexWatchdogHook(
     {
@@ -535,7 +534,7 @@ test("repeated paired tool-protocol blocks quarantine a root task", () => {
 });
 
 test("quarantine lock contention cannot suppress an immediate protocol hard-stop", () => {
-  const root = mkdtempSync(join(tmpdir(), "gd-quarantine-lock-"));
+  const root = tempFixture("gd-quarantine-lock-");
   const sessionId = "session-quarantine-lock";
   const quarantinePath = statePathForProtocolQuarantine(root, sessionId);
   mkdirSync(dirname(quarantinePath), { recursive: true });
@@ -565,7 +564,7 @@ test("quarantine lock contention cannot suppress an immediate protocol hard-stop
 
 test("persisted state files are private on POSIX platforms", () => {
   if (process.platform === "win32") return;
-  const root = mkdtempSync(join(tmpdir(), "gd-state-mode-"));
+  const root = tempFixture("gd-state-mode-");
   const result = runCodexWatchdogHook(
     readInput({ sessionId: "session-mode", turnId: "turn-mode", path: "README.md" }),
     { stateRoot: root, now: 1_000 },

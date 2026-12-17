@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   buildDistribution,
   compareDirectories,
@@ -14,7 +15,7 @@ import { validatePolicyArchitecture } from "../../scripts/lib/policy-bundle.mjs"
 import { withoutDistributionMetadata } from "../../scripts/lib/skill-metadata.mjs";
 
 function fixtureRoot() {
-  const root = mkdtempSync(join(tmpdir(), "github-delivery-dist-test-"));
+  const root = tempFixture("github-delivery-dist-test-");
   mkdirSync(join(root, "references"), { recursive: true });
   mkdirSync(join(root, "scripts", "lib"), { recursive: true });
   mkdirSync(join(root, "overrides", "babysit"), { recursive: true });

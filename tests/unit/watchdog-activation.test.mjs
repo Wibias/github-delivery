@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
+
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const INSTALL = join(ROOT, "scripts", "install-skill.mjs");
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "gd-watchdog-activation-"));
+  const root = tempFixture("gd-watchdog-activation-");
   const source = join(root, "source");
   const target = join(root, "skills", "github-delivery");
   const codexHome = join(root, ".codex");

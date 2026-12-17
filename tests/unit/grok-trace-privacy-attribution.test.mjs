@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { createAgentDebugTraceRecorder } from "../../scripts/lib/agent-debug-trace.mjs";
 import {
   buildGrokDebugTraceArgs,
@@ -68,7 +67,7 @@ test("Grok tool events retain session and nested-parent attribution without raw 
 });
 
 test("trace recorder preserves parent attribution while pseudonymising raw IDs", () => {
-  const stateDir = mkdtempSync(join(tmpdir(), "gd-grok-parent-attribution-"));
+  const stateDir = tempFixture("gd-grok-parent-attribution-");
   const recorder = createAgentDebugTraceRecorder({
     provider: "grok",
     env: { GITHUB_DELIVERY_DEBUG_TRACE: "1" },

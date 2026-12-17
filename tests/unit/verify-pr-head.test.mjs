@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { commandToSpawn, parseArgs, run } from "../../scripts/verify-pr-head.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/verify-pr-head.mjs", import.meta.url));
@@ -78,16 +79,23 @@ test("verify-pr-head turns cd && into a cwd shift instead of a shell", () => {
 });
 
 test("verify-pr-head run spawns argv without a shell", () => {
+  const cwd = tempFixture("gd-verify-pr-head-");
   let captured;
   const result = run("git rev-parse --is-inside-work-tree", {
-    cwd: "/tmp/repo",
+    cwd,
     timeoutMs: 1_000,
     spawn(command, args, options) {
       captured = { command, args, options };
       return { status: 0, stdout: "true\n", stderr: "" };
     },
   });
-  assert.equal(captured.command, "git");
+  assert.equal(captured.options.cwd, cwd);
+  if (process.platform === "win32") {
+    assert.ok(isAbsolute(captured.command));
+    assert.match(basename(captured.command), /^git\.(exe|com)$/i);
+  } else {
+    assert.equal(captured.command, "git");
+  }
   assert.deepEqual(captured.args, ["rev-parse", "--is-inside-work-tree"]);
   assert.equal(captured.options.shell, false);
   assert.equal(result.ok, true);

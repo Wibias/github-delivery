@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { refreshExpectedHeads } from "../../scripts/lib/authority-head-refresh.mjs";
 import { createDeliveryWorkflowController } from "../../scripts/lib/delivery-workflow-controller.mjs";
 
@@ -38,7 +38,7 @@ function runShipGate(args) {
 }
 
 test("live ship gate rejects a moved expected head", () => {
-  const dir = mkdtempSync(join(tmpdir(), "gd-live-gate-"));
+  const dir = tempFixture("gd-live-gate-");
   const snapshotPath = join(dir, "ready.json");
   writeFileSync(snapshotPath, JSON.stringify(readySnapshot({ headOid: SHA_B })), "utf8");
 

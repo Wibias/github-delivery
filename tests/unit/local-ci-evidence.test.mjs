@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   canonicalReceiptHash,
   evaluateLocalCiEvidence,
@@ -36,7 +36,7 @@ function localConfig() {
 }
 
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), "gd-local-ci-"));
+  const dir = tempFixture("gd-local-ci-");
   const logPath = join(dir, "ci.log");
   writeFileSync(logPath, "all suites green\n", "utf8");
   return { dir, logPath, receiptPath: join(dir, "receipt.json") };

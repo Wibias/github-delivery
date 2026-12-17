@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { runCursorDebugTraceHook } from "../../scripts/cursor-debug-trace-hook.mjs";
 
 test("Cursor debug hook is inert unless tracing is explicitly enabled", () => {
-  const stateDir = mkdtempSync(join(tmpdir(), "gd-cursor-hook-off-"));
+  const stateDir = tempFixture("gd-cursor-hook-off-");
   const result = runCursorDebugTraceHook({
     rawInput: JSON.stringify({
       hook_event_name: "afterAgentThought",
@@ -24,7 +23,7 @@ test("Cursor debug hook is inert unless tracing is explicitly enabled", () => {
 });
 
 test("Cursor IDE hooks append one sanitized provider trace per conversation", () => {
-  const stateDir = mkdtempSync(join(tmpdir(), "gd-cursor-hook-on-"));
+  const stateDir = tempFixture("gd-cursor-hook-on-");
   const env = { GITHUB_DELIVERY_DEBUG_TRACE: "1" };
   const stderr = { write() {} };
 
