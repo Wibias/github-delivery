@@ -4,6 +4,25 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-19
+
+### Added
+
+- `github-delivery trace-analyze -` reads a JSONL trace from standard input. Trace analysis processes input incrementally, so large files no longer need to be loaded in full before analysis.
+
+### Changed
+
+- The Control Center refreshes the overview at local midnight and as grant minutes change or grants expire. It keeps a selected repository or grant while that item still exists.
+- The CLI loads guided setup code only for commands that need it, and the syntax checker parses module files in one bounded process where supported.
+
+### Fixed
+
+- The Windows Control Center counts approvals, denials, and expirations across the full local calendar day rather than only its recent activity list of up to 50 events.
+- Control Center Settings and the CLI coordinate configuration writes with the same lock. Saving the protection mode preserves repository-specific CI settings; invalid or unsupported configuration disables Apply, and environment overrides are shown accurately.
+- Expired, revoked, or removed grants can no longer remain selected in the Control Center.
+- Local CI receipts require numeric zero exit codes, and malformed receipt data fails validation without an invalid PR or head path lookup.
+- Distribution packages exclude generated Windows Authority `bin` and `obj` files.
+
 ## [1.11.3] - 2026-12-17
 
 ### Fixed
