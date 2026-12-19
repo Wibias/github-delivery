@@ -33,16 +33,17 @@ const USAGE_KEYS = [
   "totalTokens",
 ];
 
-function duplicateCount(events, key) {
-  const counts = new Map();
-  for (const event of events) {
-    const value = event?.[key];
-    if (typeof value !== "string" || value.length === 0) continue;
-    counts.set(value, (counts.get(value) || 0) + 1);
-  }
-  let duplicates = 0;
-  for (const count of counts.values()) duplicates += Math.max(0, count - 1);
-  return duplicates;
+function fingerprintCounter() {
+  const seen = new Set();
+  return {
+    calls: 0,
+    record(value) {
+      if (typeof value !== "string" || !value) return;
+      this.calls += 1;
+      seen.add(value);
+    },
+    get duplicates() { return this.calls - seen.size; },
+  };
 }
 
 function timeMs(event) {
@@ -59,60 +60,6 @@ function addUsage(target, source) {
   }
 }
 
-function traceUsage(events) {
-  let invocation = null;
-  for (const event of events) {
-    if (event?.type === "turn_completed" && event?.usage && event?.usageScope === "invocation") {
-      invocation = event.usage;
-    }
-  }
-  if (invocation) {
-    const result = {};
-    for (const key of USAGE_KEYS) {
-      if (Number.isFinite(invocation[key]) && invocation[key] >= 0) {
-        result[key] = Math.round(invocation[key]);
-      }
-    }
-    return result;
-  }
-
-  const total = {};
-  for (const event of events) {
-    if (event?.type === "turn_completed") addUsage(total, event?.usage);
-  }
-  return total;
-}
-
-function serialDiscoveryChains(starts) {
-  let chains = 0;
-  let chain = [];
-
-  function flush() {
-    const turns = new Set(chain.map((event) => event.turnId).filter(Boolean));
-    if (chain.length >= 3 && turns.size >= 3) chains += 1;
-    chain = [];
-  }
-
-  for (const event of starts) {
-    if (!DISCOVERY_TYPES.has(event.itemType)) {
-      flush();
-      continue;
-    }
-    if (chain.length > 0) {
-      const previous = chain[chain.length - 1];
-      const previousTime = timeMs(previous);
-      const currentTime = timeMs(event);
-      const gap = previousTime !== null && currentTime !== null
-        ? currentTime - previousTime
-        : null;
-      if (gap === null || gap < 0 || gap > 15_000) flush();
-    }
-    chain.push(event);
-  }
-  flush();
-  return chains;
-}
-
 function isMutation(event) {
   return MUTATION_TYPES.has(event?.itemType) || event?.toolEffect === "state-change";
 }
@@ -121,55 +68,105 @@ function flag(code, level, label, detail = null) {
   return { code, level, label, ...(detail ? { detail } : {}) };
 }
 
-export function analyzeTraceEvents(events = []) {
-  const input = Array.isArray(events)
-    ? events.filter((event) => event && typeof event === "object")
-    : [];
-  const starts = input.filter((event) => event.type === "item_started");
-  const completed = input.filter((event) => event.type === "item_completed");
-  const toolCalls = starts.length;
-  const failedToolCalls = completed.filter((event) => event.outcome === "failed").length;
-  const duplicateArgumentCalls = duplicateCount(starts, "argumentFingerprint");
-  const targetFingerprintCalls = starts.filter(
-    (event) => typeof event.targetFingerprint === "string" && event.targetFingerprint.length > 0,
-  ).length;
-  const repeatedTargetCalls = targetFingerprintCalls > 0
-    ? duplicateCount(starts, "targetFingerprint")
-    : null;
-  const duplicateResultCalls = duplicateCount(completed, "resultFingerprint");
-  const pollingCalls = starts.filter((event) => POLLING_TYPES.has(event.itemType)).length;
-  const publicationAttempts = starts.filter(
-    (event) => event.publicationAction === "pr_create",
-  ).length;
-  const serialChains = serialDiscoveryChains(starts);
-  const usage = traceUsage(input);
+function createTraceAnalyzer() {
+  const args = fingerprintCounter();
+  const targets = fingerprintCounter();
+  const results = fingerprintCounter();
+  const turns = new Set();
+  const turnUsage = {};
+  let invocationUsage = null;
+  let firstTime = null;
+  let lastTime = null;
+  let previousDiscoveryTime = null;
+  let lastMutationTime = null;
+  let lastMutationCall = 0;
+  let toolCalls = 0;
+  let failedToolCalls = 0;
+  let pollingCalls = 0;
+  let publicationAttempts = 0;
+  let serialChains = 0;
 
-  const validTimes = input.map(timeMs).filter((value) => value !== null);
-  const firstTime = validTimes.length > 0 ? validTimes[0] : null;
-  const lastTime = validTimes.length > 0 ? validTimes[validTimes.length - 1] : null;
-  const durationMs = firstTime !== null && lastTime !== null
-    ? Math.max(0, lastTime - firstTime)
-    : 0;
-
-  let finalMutation = null;
-  for (const event of starts) {
-    if (isMutation(event)) finalMutation = event;
+  function recordDiscovery(event, timestamp) {
+    const discovery = DISCOVERY_TYPES.has(event.itemType);
+    if (!discovery || previousDiscoveryTime === null || timestamp === null
+      || timestamp < previousDiscoveryTime || timestamp - previousDiscoveryTime > 15_000) {
+      turns.clear();
+    }
+    previousDiscoveryTime = discovery ? timestamp : null;
+    if (!discovery || !event.turnId || turns.size === 3) return;
+    turns.add(event.turnId);
+    if (turns.size === 3) serialChains += 1;
   }
-  const finalMutationTime = finalMutation ? timeMs(finalMutation) : null;
-  const afterFinalMutation = finalMutationTime === null
-    ? []
-    : starts.filter((event) => {
-        const timestamp = timeMs(event);
-        return timestamp !== null && timestamp > finalMutationTime;
-      });
-  const postFinalMutation = {
-    durationMs: finalMutationTime !== null && lastTime !== null
-      ? Math.max(0, lastTime - finalMutationTime)
-      : 0,
-    toolCalls: afterFinalMutation.length,
-    mutations: afterFinalMutation.filter((event) => isMutation(event)).length,
-  };
 
+  function record(event) {
+    if (!event || typeof event !== "object") return;
+    const timestamp = timeMs(event);
+    if (timestamp !== null) {
+      firstTime ??= timestamp;
+      lastTime = timestamp;
+    }
+
+    if (event.type === "item_started") {
+      toolCalls += 1;
+      args.record(event.argumentFingerprint);
+      targets.record(event.targetFingerprint);
+      if (POLLING_TYPES.has(event.itemType)) pollingCalls += 1;
+      if (event.publicationAction === "pr_create") publicationAttempts += 1;
+      recordDiscovery(event, timestamp);
+      if (isMutation(event)) {
+        lastMutationTime = timestamp;
+        lastMutationCall = toolCalls;
+      }
+    } else if (event.type === "item_completed") {
+      results.record(event.resultFingerprint);
+      if (event.outcome === "failed") failedToolCalls += 1;
+    } else if (event.type === "turn_completed" && event.usage) {
+      if (event.usageScope === "invocation") {
+        invocationUsage = {};
+        addUsage(invocationUsage, event.usage);
+      } else {
+        addUsage(turnUsage, event.usage);
+      }
+    }
+  }
+
+  function finish() {
+    // Events can share a timestamp. File order determines which calls followed the last edit.
+    const postFinalMutation = {
+      durationMs: lastMutationTime === null ? 0 : Math.max(0, lastTime - lastMutationTime),
+      toolCalls: lastMutationCall ? toolCalls - lastMutationCall : 0,
+      mutations: 0,
+    };
+    const usage = invocationUsage ?? turnUsage;
+    return {
+      durationMs: firstTime === null ? 0 : Math.max(0, lastTime - firstTime),
+      toolCalls,
+      failedToolCalls,
+      duplicateArgumentCalls: args.duplicates,
+      duplicateResultCalls: results.duplicates,
+      targetFingerprintCalls: targets.calls,
+      repeatedTargetCalls: targets.calls ? targets.duplicates : null,
+      pollingCalls,
+      publicationAttempts,
+      serialDiscoveryChains: serialChains,
+      postFinalMutation,
+      usage,
+      flags: traceFlags(usage, serialChains, pollingCalls, postFinalMutation),
+    };
+  }
+
+  return { record, finish };
+}
+
+export function analyzeTraceEvents(events = []) {
+  const analyzer = createTraceAnalyzer();
+  if (Array.isArray(events)) {
+    for (const event of events) analyzer.record(event);
+  }
+  return analyzer.finish();
+}
+
+function traceFlags(usage, serialChains, pollingCalls, postFinalMutation) {
   const flags = [];
   const inputTokens = usage.inputTokens || 0;
   const cachedTokens = usage.cachedInputTokens || 0;
@@ -209,21 +206,7 @@ export function analyzeTraceEvents(events = []) {
     flags.push(flag("verification_tail", "MED", "verification tail"));
   }
 
-  return {
-    durationMs,
-    toolCalls,
-    failedToolCalls,
-    duplicateArgumentCalls,
-    duplicateResultCalls,
-    targetFingerprintCalls,
-    repeatedTargetCalls,
-    pollingCalls,
-    publicationAttempts,
-    serialDiscoveryChains: serialChains,
-    postFinalMutation,
-    usage,
-    flags,
-  };
+  return flags;
 }
 
 function formatDuration(ms) {
@@ -274,15 +257,39 @@ export function renderTraceAnalysis(analysis) {
   return output;
 }
 
+function parseTraceLine(line, number) {
+  const trimmed = line.trim();
+  if (!trimmed) return undefined;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // JSON.parse error messages can include private fragments of the offending line.
+    throw new Error(`invalid_trace_jsonl_line:${number}`);
+  }
+}
+
 export function parseTraceJsonl(value) {
-  return String(value || "")
-    .split(/\r?\n/)
-    .filter((line) => line.trim().length > 0)
-    .map((line, index) => {
-      try {
-        return JSON.parse(line);
-      } catch (error) {
-        throw new Error(`invalid_trace_jsonl_line:${index + 1}:${error?.message || error}`);
-      }
-    });
+  return String(value || "").split("\n")
+    .map((line, index) => parseTraceLine(line, index + 1))
+    .filter((event) => event !== undefined);
+}
+
+export async function analyzeTraceStream(input) {
+  const analyzer = createTraceAnalyzer();
+  let remainder = "";
+  let number = 0;
+  input.setEncoding("utf8");
+  for await (const chunk of input) {
+    // Split only the new chunk so very long records are not rescanned on each read.
+    const lines = chunk.split("\n");
+    if (lines.length === 1) {
+      remainder += chunk;
+      continue;
+    }
+    lines[0] = remainder + lines[0];
+    remainder = lines.pop();
+    for (const line of lines) analyzer.record(parseTraceLine(line, ++number));
+  }
+  if (remainder) analyzer.record(parseTraceLine(remainder, number + 1));
+  return analyzer.finish();
 }

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 
 import { runConfigCommand } from "../../scripts/lib/config-command.mjs";
+import { readUserConfig, writeUserConfig } from "../../scripts/lib/user-config.mjs";
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 import {
   compareInstalledManifest,
   selectStableRelease,
@@ -21,11 +25,43 @@ test("config command shows and updates the canonical config", () => {
   assert.equal(shown.effectiveAuthorityMode, "off");
 
   const changed = runConfigCommand({ argv: ["--authority-mode", "all"], env: {}, dependencies: {
+    userConfigPath: () => join(tempFixture("gd-config-write-"), "config.json"),
     readUserConfig: () => ({ path: "/cfg/config.json", source: "file", config }),
     writeUserConfig: (value) => { written = value; return { path: "/cfg/config.json", config: value }; },
   }});
   assert.equal(written.authorityMode, "all");
   assert.equal(changed.config.authorityMode, "all");
+});
+
+test("the config command locks the same path through read and replacement, while show stays read-only", () => {
+  const path = join(tempFixture("gd-config-lock-"), "config.json");
+  const lock = `${path}.lock`;
+  writeFileSync(path, JSON.stringify(config));
+  const run = (argv) => runConfigCommand({ argv, env: {}, dependencies: {
+    userConfigPath: () => path,
+    readUserConfig: (options) => {
+      assert.equal(options.path, path);
+      assert.ok(existsSync(lock));
+      return readUserConfig({ path });
+    },
+    writeUserConfig: (value, options) => {
+      assert.equal(options.path, path);
+      assert.ok(existsSync(lock));
+      return writeUserConfig(value, { path });
+    },
+  }});
+  run(["--ci-evidence-mode", "local", "--repository", "octo/tools", "--waiver", "local tests"]);
+  assert.equal(existsSync(lock), false);
+  const updated = run(["--authority-mode", "all"]);
+  assert.equal(updated.config.ciEvidence.repositories["octo/tools"].waiver, "local tests");
+  assert.equal(existsSync(lock), false);
+
+  const original = readFileSync(path, "utf8");
+  writeFileSync(lock, "");
+  assert.equal(run(["--show"]).config.authorityMode, "all");
+  assert.throws(() => run(["--authority-mode", "off"]), /github_delivery_config_locked/);
+  assert.equal(readFileSync(path, "utf8"), original);
+  assert.equal(readFileSync(lock, "utf8"), "");
 });
 
 test("latest update source accepts stable releases only", () => {

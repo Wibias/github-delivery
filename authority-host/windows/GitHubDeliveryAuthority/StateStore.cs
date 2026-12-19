@@ -109,6 +109,9 @@ internal sealed class StateStore : IDisposable
             );
             CREATE INDEX IF NOT EXISTS audit_events_created_at
               ON audit_events(created_at DESC);
+            CREATE INDEX IF NOT EXISTS audit_events_expiry_detail
+              ON audit_events(event_type, detail)
+              WHERE event_type='branch_lease_expired' OR event_type='pr_session_expired';
             """;
         command.ExecuteNonQuery();
         EnsureColumn(connection, "pr_sessions", "expected_base", "TEXT NULL");
@@ -673,6 +676,26 @@ internal sealed class StateStore : IDisposable
         transaction.Commit();
     }
 
+    public (long Approved, long Denied, long Expired) CountAuditEventsForDay(DateTime localDay)
+    {
+        // Resolve both local midnights separately so a DST change need not be a 24-hour day.
+        var start = localDay.Date;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FILTER (WHERE event_type IN ('approval_granted', 'branch_lease_used', 'pr_session_used')),
+                   COUNT(*) FILTER (WHERE event_type = 'approval_denied'),
+                   COUNT(*) FILTER (WHERE event_type GLOB '*_expired')
+            FROM audit_events
+            WHERE created_at >= $start AND created_at < $end;
+            """;
+        command.Parameters.AddWithValue("$start", new DateTimeOffset(start).ToUnixTimeSeconds());
+        command.Parameters.AddWithValue("$end", new DateTimeOffset(start.AddDays(1)).ToUnixTimeSeconds());
+        using var reader = command.ExecuteReader();
+        reader.Read();
+        return (reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
+    }
+
     public IReadOnlyList<AuditEventRecord> ListRecentAuditEvents(int limit = 50)
     {
         if (limit is < 1 or > 100) throw new AuthorityException("audit_event_limit_invalid");
@@ -787,7 +810,12 @@ internal sealed class StateStore : IDisposable
         return now;
     }
 
-    public void Dispose() { }
+    public void Dispose()
+    {
+        // Release pooled file handles for this database without affecting other stores.
+        using var connection = new SqliteConnection(_connectionString);
+        SqliteConnection.ClearPool(connection);
+    }
 
     private static void InsertKey(SqliteConnection connection, SqliteTransaction transaction, SigningKeyRecord key)
     {

@@ -39,6 +39,10 @@ The Control Center reads a local SQLite audit ledger for authority activity and 
 
 The audit ledger does **not** store authority grant tokens, private key material, GitHub credentials, or exact GitHub message bodies. Temporary branch grants are stored separately as local repo/branch/time metadata.
 
+The dashboard counts approvals, denials, and expirations for the full local calendar day. Approvals include uses of a branch lease or PR session. Recent activity shows up to 50 events.
+
+The open overview refreshes at local midnight and when the displayed minutes on a grant change or a grant expires. Returning to Overview also refreshes the data. A selected repository or grant stays selected while it still exists. An expired or revoked grant can no longer be selected.
+
 ## Requirements
 
 - Windows 11 build 22000 or newer.
@@ -98,7 +102,11 @@ Open **Control Center > Settings** to choose the same persistent protection pref
 - **Sensitive actions** -> `high-assurance` (**Recommended**)
 - **Every GitHub write** -> `all`
 
-The page shows the stored/effective protection mode plus installed Authority version/source metadata. If an environment override changes the effective mode, the UI warns that **Apply** changes the stored preference but does not override the active environment policy.
+The radio buttons show the stored preference. Quick settings shows the effective mode for the host process. If its environment sets a mode, Settings explains why **Apply** changes only the saved preference. `GITHUB_DELIVERY_REQUIRE_TRUSTED_AUTHORITY=1` takes precedence over `GITHUB_DELIVERY_AUTHORITY_MODE`.
+
+The Control Center accepts configuration versions 1 and 2. Saving changes only `authorityMode` and preserves repository-specific CI evidence settings. If the file cannot be read, the version is unsupported, or the mode is invalid, **Apply** stays disabled. Check the configuration file or environment variable indicated in Settings, then reopen the view. Restart the host after changing its environment.
+
+The CLI and Control Center share a `config.json.lock` file while saving. If the CLI reports `github_delivery_config_locked` or Settings reports another writer, wait for the other save to finish and retry. Reading settings remains available during a save.
 
 ## Repository / source installation
 

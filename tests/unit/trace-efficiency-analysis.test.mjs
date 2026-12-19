@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { main } from "../../scripts/github-delivery-cli.mjs";
 import { createAgentDebugTraceRecorder } from "../../scripts/lib/agent-debug-trace.mjs";
 import { normalizeGrokDebugTraceEvent } from "../../scripts/lib/grok-debug-trace.mjs";
 import {
   analyzeTraceEvents,
+  analyzeTraceStream,
+  parseTraceJsonl,
   renderTraceAnalysis,
 } from "../../scripts/lib/trace-analyze.mjs";
+import { tempFixture } from "../helpers/temp-fixture.mjs";
 
 function readEvents(path) {
   return readFileSync(path, "utf8")
@@ -151,6 +157,66 @@ test("trace analyzer exposes duplicate discovery, verification tail, polling, an
   assert.match(rendered, /Potential duplicate calls\s+1/);
   assert.match(rendered, /Post-final-edit work/);
   assert.match(rendered, /HIGH\s+context churn/);
+});
+
+test("trace errors name the physical line without exposing trace content or partial results", async () => {
+  const data = '{}\r\n\r\n  \r\nprivate-trace-value';
+  const error = { message: "invalid_trace_jsonl_line:4" };
+  assert.throws(() => parseTraceJsonl(data), error);
+  const path = join(tempFixture("gd-trace-invalid-"), "invalid.jsonl");
+  writeFileSync(path, data);
+  const output = captureStream();
+  await assert.rejects(main(["trace-analyze", path, "--json"], { stdout: output.stream }), error);
+  assert.equal(output.text(), "");
+});
+
+test("stream analysis agrees with batch analysis across every UTF-8 byte boundary", async () => {
+  const start = { type: "item_started", itemType: "read_file", targetFingerprint: "測試" };
+  const input = [JSON.stringify(start), "", JSON.stringify(start)].join("\r\n");
+  const bytes = Array.from(Buffer.from(input), (byte) => Buffer.from([byte]));
+  const streamed = await analyzeTraceStream(Readable.from(bytes, { objectMode: false }));
+  assert.deepEqual(streamed, analyzeTraceEvents([start, start]));
+});
+
+test("trace-analyze accepts piped UTF-8 JSONL, including split lines, CRLF and no trailing newline", () => {
+  const cli = fileURLToPath(new URL("../../scripts/github-delivery-cli.mjs", import.meta.url));
+  const first = { type: "item_started", itemType: "read_file", targetFingerprint: "fp:a" };
+  const input = [
+    "\uFEFF" + JSON.stringify({ type: "trace_metadata", padding: "界".repeat(30000) }),
+    "",
+    JSON.stringify(first),
+    JSON.stringify(first),
+    JSON.stringify({ type: "item_completed", outcome: "failed" }),
+  ].join("\r\n");
+  const run = spawnSync(process.execPath, [cli, "trace-analyze", "-", "--json"], {
+    input, encoding: "utf8", windowsHide: true, timeout: 15000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.equal(report.toolCalls, 2);
+  assert.equal(report.repeatedTargetCalls, 1);
+  assert.equal(report.failedToolCalls, 1);
+});
+
+test("trace-analyze --help explains local input without opening a trace or starting setup", async () => {
+  const output = captureStream();
+  const result = await main(["trace-analyze", "--help"], { stdout: output.stream });
+  assert.equal(result.action, "help");
+  assert.match(output.text(), /trace-analyze/);
+  assert.match(output.text(), /stdin/i);
+});
+
+test("post-edit tool calls follow event order even within the same millisecond", () => {
+  const time = "2026-11-02T09:00:00.000Z";
+  const start = (itemType) => ({ type: "item_started", timestamp: time, itemType });
+  const report = analyzeTraceEvents([
+    start("fileChange"), start("read_file"), start("fileChange"), start("grep"),
+    { type: "turn_completed", usage: { outputTokens: 7 } },
+    { type: "turn_completed", usage: { outputTokens: 12 }, usageScope: "invocation" },
+    { type: "turn_completed", usage: { outputTokens: 14 }, usageScope: "invocation" },
+  ]);
+  assert.deepEqual(report.postFinalMutation, { durationMs: 0, toolCalls: 1, mutations: 0 });
+  assert.deepEqual(report.usage, { outputTokens: 14 });
 });
 
 test("github-delivery trace-analyze renders a local JSONL trace without invoking bootstrap", async () => {

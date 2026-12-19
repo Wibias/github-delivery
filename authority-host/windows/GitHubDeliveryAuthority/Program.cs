@@ -32,9 +32,9 @@ internal static class Program
             {
                 mutex = new Mutex(initiallyOwned: true, "Local\\GitHubDeliveryAuthority-v1", out var createdNew);
                 if (!createdNew) return 0;
+                StartupDiagnostics.Clear();
             }
 
-            StartupDiagnostics.Clear();
             XamlCheckProcessRequirements();
             WinRT.ComWrappersSupport.InitializeComWrappers();
             Application.Start(callbackParams =>

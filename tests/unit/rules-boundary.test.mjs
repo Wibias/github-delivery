@@ -555,8 +555,12 @@ function featureUnavailableSnapshot() {
   return value;
 }
 
+function evaluateRemoteChecks(snapshot) {
+  return evaluateRequiredChecksSnapshot(snapshot, { localEvidence: null });
+}
+
 test("required checks stay ready with valid plan-feature evidence", () => {
-  const result = evaluateRequiredChecksSnapshot(featureUnavailableSnapshot());
+  const result = evaluateRemoteChecks(featureUnavailableSnapshot());
   assert.equal(result.complete, true);
   assert.equal(result.decision, "ready");
 });
@@ -581,7 +585,7 @@ test("feature-unavailable evidence without a valid boundary stays unknown", () =
   ]) {
     const value = featureUnavailableSnapshot();
     value.evidence.rulesBoundary = evidence;
-    const result = evaluateRequiredChecksSnapshot(value);
+    const result = evaluateRemoteChecks(value);
     assert.equal(result.decision, "unknown");
     assert.ok(result.unknowns.includes("active_rules_incomplete"));
   }
@@ -597,13 +601,13 @@ test("existing rules and required checks are still enforced", () => {
       },
     },
   ];
-  const result = evaluateRequiredChecksSnapshot(value);
+  const result = evaluateRemoteChecks(value);
   assert.equal(result.decision, "blocked");
   assert.ok(result.blockers.includes("missing:CI@7"));
 
   const inconsistent = featureUnavailableSnapshot();
   inconsistent.evidence.activeRules = value.evidence.activeRules;
-  const enforced = evaluateRequiredChecksSnapshot(inconsistent);
+  const enforced = evaluateRemoteChecks(inconsistent);
   assert.equal(enforced.decision, "blocked");
   assert.ok(enforced.blockers.includes("missing:CI@7"));
 });

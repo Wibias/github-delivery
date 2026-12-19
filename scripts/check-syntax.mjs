@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve, relative, join, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import vm from "node:vm";
+import { isDirectExecution } from "./lib/direct-execution.mjs";
 import { boundedSpawnSync } from "./lib/subprocess-policy.mjs";
 
 function toPosix(path) {
@@ -29,7 +30,17 @@ export function checkSyntax({ root = process.cwd(), spawn = boundedSpawnSync } =
   root = resolve(root);
   const failures = [];
   for (const path of syntaxCheckTargets(root)) {
-    const result = spawn(process.execPath, ["--check", join(root, ...path.split("/"))], {
+    const file = join(root, ...path.split("/"));
+    if (typeof vm.SourceTextModule === "function") {
+      try {
+        // Parse each .mjs independently. Never link imports or evaluate the module.
+        new vm.SourceTextModule(readFileSync(file, "utf8"), { identifier: file });
+        continue;
+      } catch {
+        // Let node --check report the original file, line and caret.
+      }
+    }
+    const result = spawn(process.execPath, ["--check", file], {
       encoding: "utf8",
       windowsHide: true,
     });
@@ -46,6 +57,17 @@ export function checkSyntax({ root = process.cwd(), spawn = boundedSpawnSync } =
   return true;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (!checkSyntax()) process.exitCode = 1;
+if (isDirectExecution(import.meta.url)) {
+  // Use one bounded process for the full list on Node versions that gate the parser.
+  const flag = "--experimental-vm-modules";
+  if (!vm.SourceTextModule && process.allowedNodeEnvironmentFlags.has(flag) && !process.execArgv.includes(flag)) {
+    const result = boundedSpawnSync(process.execPath, [flag, process.argv[1]], {
+      stdio: "inherit",
+      windowsHide: true,
+    });
+    if (result.error) process.stderr.write(`${result.stderr || result.error.message}\n`);
+    process.exitCode = result.status ?? 1;
+  } else if (!checkSyntax()) {
+    process.exitCode = 1;
+  }
 }

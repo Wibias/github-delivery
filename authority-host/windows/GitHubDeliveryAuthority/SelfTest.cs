@@ -21,6 +21,8 @@ internal static class SelfTest
             GrantFixture();
             LedgerFixture();
             BranchLeaseAndAuditFixture();
+            AuditDayFixture();
+            ControlCenterSettingsFixture();
             PrSessionFixture();
             ClassifierFixture();
             BusyGateFixture();
@@ -226,6 +228,105 @@ internal static class SelfTest
         finally
         {
             try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static void AuditDayFixture()
+    {
+        var root = Directory.CreateTempSubdirectory("github-delivery-audit-day-");
+        try
+        {
+            using var store = new StateStore(Path.Combine(root.FullName, "authority.db"));
+            var today = DateTime.Today;
+            var start = new DateTimeOffset(today).ToUnixTimeSeconds();
+            var end = new DateTimeOffset(today.AddDays(1)).ToUnixTimeSeconds();
+            var sample = DateTimeOffset.FromUnixTimeSeconds(start + 300).ToLocalTime();
+            var now = sample.ToUnixTimeSeconds();
+            Assert(ControlCenterWindow.NextOverviewUpdate(sample, Array.Empty<long>()).ToUnixTimeSeconds() == end,
+                "idle dashboard did not target the next local midnight");
+            Assert(ControlCenterWindow.NextOverviewUpdate(sample, new[] { now + 60, now + 121 }) == sample.AddSeconds(1),
+                "next displayed minute change missed");
+            Assert(ControlCenterWindow.NextOverviewUpdate(sample, new[] { now + 3, now + 60 }) == sample.AddSeconds(3),
+                "next expiry missed");
+            void Record(string kind, long timestamp) =>
+                store.RecordAuditEvent(kind, null, null, "test", null, timestamp);
+
+            Record("approval_denied", start - 1);
+            Record("approval_granted", end);
+            Assert(store.CountAuditEventsForDay(today) == (0, 0, 0), "neighboring days counted");
+            Record("approval_granted", start);
+            Record("branch_lease_used", start + 1);
+            Record("pr_session_used", start + 2);
+            Record("approval_denied", start + 3);
+            Record("branch_lease_expired", start + 4);
+            Record("pr_session_expired", end - 1);
+            for (var i = 0; i < 50; i++) Record("grant_redeemed", start + 60 + i);
+            Assert(store.ListRecentAuditEvents().Count == 50, "recent feed must stay bounded");
+            Assert(store.CountAuditEventsForDay(today) == (3, 1, 2), "daily totals limited by recent feed");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static void ControlCenterSettingsFixture()
+    {
+        var root = Directory.CreateTempSubdirectory("github-delivery-settings-");
+        try
+        {
+            var path = Path.Combine(root.FullName, "config.json");
+            Assert(UserConfigStore.Read(path).AuthorityMode == "high-assurance" && !File.Exists(path),
+                "reading defaults wrote configuration");
+            File.WriteAllText(path, """{"schemaVersion":1,"authorityMode":"off"}""");
+            Assert(UserConfigStore.Read(path).AuthorityMode == "off", "cannot read legacy preferences");
+            const string current = """
+                {"schemaVersion":2,"authorityMode":"high-assurance","ciEvidence":{"defaultMode":"remote",
+                "repositories":{"octo/tools":{"mode":"local","waiver":"approved local checks"}}},"extra":42}
+                """;
+            File.WriteAllText(path, current);
+            Assert(UserConfigStore.Read(path).AuthorityMode == "high-assurance", "cannot read CLI preferences");
+            Assert(File.ReadAllText(path) == current, "reading CLI preferences changed the file");
+            File.WriteAllText(path + ".lock", "held by the CLI");
+            try
+            {
+                UserConfigStore.WriteAuthorityMode("off", path);
+                throw new Exception("concurrent write ignored the config lock");
+            }
+            catch (InvalidOperationException error) when (error.Message == "github_delivery_config_locked") { }
+            Assert(File.ReadAllText(path) == current && File.ReadAllText(path + ".lock") == "held by the CLI",
+                "modified configuration or removed another writer's lock");
+            File.Delete(path + ".lock");
+            UserConfigStore.WriteAuthorityMode("all", path);
+            Assert(!File.Exists(path + ".lock"), "config lock was not released");
+            using var saved = JsonDocument.Parse(File.ReadAllText(path));
+            var config = saved.RootElement;
+            Assert(config.GetProperty("schemaVersion").GetInt32() == 2 &&
+                config.GetProperty("authorityMode").GetString() == "all" &&
+                config.GetProperty("extra").GetInt32() == 42 &&
+                config.GetProperty("ciEvidence").GetProperty("repositories").GetProperty("octo/tools")
+                    .GetProperty("waiver").GetString() == "approved local checks", "lost unrelated configuration");
+
+            foreach (var invalid in new[] { "{", "[]", """{"schemaVersion":3,"authorityMode":"all"}""",
+                         """{"schemaVersion":2,"authorityMode":"typo"}""" })
+            {
+                File.WriteAllText(path, invalid);
+                try
+                {
+                    UserConfigStore.WriteAuthorityMode("off", path);
+                    throw new Exception("invalid configuration overwritten");
+                }
+                catch (InvalidOperationException) { }
+                Assert(File.ReadAllText(path) == invalid, "modified invalid configuration");
+                Assert(!File.Exists(path + ".lock"), "failed save left a config lock behind");
+            }
+            Assert(UserConfigStore.ResolveEffectiveMode("off", "1", "bad") == "all", "legacy override lost precedence");
+            Assert(UserConfigStore.ResolveEffectiveMode("off", null, " ALL ") == "all", "mode override ignored");
+            Assert(UserConfigStore.ResolveEffectiveMode("high-assurance", null, null) == "high-assurance", "stored mode ignored");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
         }
     }
 

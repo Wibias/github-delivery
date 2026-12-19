@@ -24,9 +24,10 @@ internal sealed partial class ControlCenterWindow : Window
 
     private readonly StateStore _store;
     private readonly AppWindow _appWindow;
+    private readonly DispatcherTimer _overviewRefresh = new();
     private readonly ObservableCollection<ActivityListItem> _activityItems = new();
     private string? _activitySnapshot;
-    private string? _diagnosticsUpdatedText;
+    private string? _storedMode;
     private bool _allowClose;
     private bool _refreshingAutostart;
 
@@ -39,9 +40,18 @@ internal sealed partial class ControlCenterWindow : Window
         _appWindow.Closing += OnAppWindowClosing;
         _store = store;
         ActivityList.ItemsSource = _activityItems;
+        _overviewRefresh.Tick += (_, _) =>
+        {
+            _overviewRefresh.Stop();
+            if (_appWindow.IsVisible && OverviewPage.Visibility == Visibility.Visible) Refresh();
+        };
         RootLayout.Loaded += (_, _) => QueueEdgeSpacingUpdate(RootLayout.ActualWidth);
         RootLayout.SizeChanged += (_, args) => QueueEdgeSpacingUpdate(args.NewSize.Width);
-        Activated += (_, _) => Refresh();
+        Activated += (_, args) =>
+        {
+            if (args.WindowActivationState != WindowActivationState.Deactivated)
+                Refresh(keepPendingMode: SettingsPage.Visibility == Visibility.Visible);
+        };
         TryResize(1080, 760);
     }
 
@@ -59,89 +69,170 @@ internal sealed partial class ControlCenterWindow : Window
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        _overviewRefresh.Stop();
         if (_allowClose) return;
         args.Cancel = true;
         sender.Hide();
     }
 
-    private void Refresh()
+    private void Refresh(bool keepPendingMode = false)
     {
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var localNow = DateTimeOffset.Now;
+        _overviewRefresh.Stop();
+        var modeAvailable = RefreshConfiguration(keepPendingMode);
+        var versionAvailable = RefreshInstallationStatus();
+        RefreshAutostart();
+        var issue = !modeAvailable ? "Protection mode unavailable"
+            : !versionAvailable ? "Version metadata unavailable"
+            : !AutostartToggle.IsEnabled ? "Auto-start status unavailable" : null;
+        SettingsReady.Visibility = issue is null ? Visibility.Visible : Visibility.Collapsed;
+        SettingsWarning.Visibility = issue is null ? Visibility.Collapsed : Visibility.Visible;
+        try
+        {
+            RefreshAudit(localNow);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            // A background refresh must never leave a stale revoke or remove action enabled.
+            AllowlistList.ItemsSource = GrantList.ItemsSource = null;
+            AllowlistEmpty.Visibility = GrantsEmpty.Visibility = Visibility.Collapsed;
+            AllowlistedCount.Text = ActiveGrantCount.Text = "—";
+            ApprovedTodayCount.Text = DeniedTodayCount.Text = ExpiredTodayCount.Text = "—";
+            UpdateActivityList(Array.Empty<AuditEventRecord>(), localNow);
+            ActivityEmpty.Text = "Audit data unavailable. Reopen Overview to try again.";
+            DiagnosticsTitle.Text = "Could not read the audit database";
+            DiagnosticsDetail.Text = "Reopen Overview to try again.";
+            DiagnosticsUpdated.Text = string.Empty;
+            return;
+        }
+
+        DiagnosticsTitle.Text = issue ?? "Local settings loaded";
+        DiagnosticsDetail.Text = issue is null
+            ? "Daily totals use local time. Activity shows the latest 50 events."
+            : "Open Settings to review the problem.";
+        DiagnosticsUpdated.Text = $"Updated {localNow:t}";
+    }
+
+    private void RefreshAudit(DateTimeOffset localNow)
+    {
+        var now = localNow.ToUnixTimeSeconds();
         _store.RecordExpiredBranchLeases(now);
         _store.RecordExpiredPrSessions(now);
         var repositories = _store.ListAllowedRepositories();
         AllowlistedCount.Text = repositories.Count.ToString(CultureInfo.InvariantCulture);
-        AllowlistList.ItemsSource = repositories.Count == 0
-            ? new[] { new RepositoryListItem(string.Empty, "No repositories allowlisted") }
-            : repositories.Select(repo => new RepositoryListItem(repo, $"▣  {repo}")).ToArray();
-        AllowlistList.SelectedItem = null;
-        RemoveRepositoryButton.IsEnabled = false;
+        var repositoryItems = repositories.Select(repo => new RepositoryListItem(repo, $"▣  {repo}")).ToArray();
+        AllowlistEmpty.Visibility = repositories.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (AllowlistList.ItemsSource is not RepositoryListItem[] previous || !previous.SequenceEqual(repositoryItems))
+        {
+            var selected = AllowlistList.SelectedItem as RepositoryListItem;
+            AllowlistList.ItemsSource = repositoryItems;
+            AllowlistList.SelectedItem = repositoryItems.FirstOrDefault(item => item.Repo == selected?.Repo);
+        }
 
         var events = _store.ListRecentAuditEvents(50);
-        UpdateActivityList(events);
+        ActivityEmpty.Text = "No audit events recorded yet.";
+        UpdateActivityList(events, localNow);
 
         var leases = _store.ListActiveBranchLeases(now);
         var sessions = _store.ListActivePrSessions(now);
         var grants = new List<GrantListItem>();
         grants.AddRange(leases.Select(lease => new GrantListItem("branch", lease.LeaseId, FormatBranchLease(lease, now))));
         grants.AddRange(sessions.Select(session => new GrantListItem("session", session.SessionId, FormatPrSession(session, now))));
-        GrantList.ItemsSource = grants.Count == 0
-            ? new[] { new GrantListItem(string.Empty, string.Empty, "No active branch leases or PR sessions.") }
-            : grants.ToArray();
-        GrantList.SelectedItem = null;
-        RevokeGrantButton.IsEnabled = false;
+        var grantItems = grants.ToArray();
+        GrantsEmpty.Visibility = grants.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (GrantList.ItemsSource is not GrantListItem[] prior || !prior.SequenceEqual(grantItems))
+        {
+            var selected = GrantList.SelectedItem as GrantListItem;
+            GrantList.ItemsSource = grantItems;
+            GrantList.SelectedItem = grantItems.FirstOrDefault(item => item.Kind == selected?.Kind && item.Id == selected?.Id);
+        }
         ActiveGrantCount.Text = grants.Count.ToString(CultureInfo.InvariantCulture);
 
-        var today = DateTimeOffset.Now.Date;
-        var todayEvents = events.Where(entry => DateTimeOffset.FromUnixTimeSeconds(entry.CreatedAt).ToLocalTime().Date == today).ToArray();
-        ApprovedTodayCount.Text = todayEvents.Count(entry => entry.EventType is "approval_granted" or "branch_lease_used" or "pr_session_used").ToString(CultureInfo.InvariantCulture);
-        DeniedTodayCount.Text = todayEvents.Count(entry => entry.EventType == "approval_denied").ToString(CultureInfo.InvariantCulture);
-        ExpiredTodayCount.Text = todayEvents.Count(entry => entry.EventType.EndsWith("_expired", StringComparison.Ordinal)).ToString(CultureInfo.InvariantCulture);
+        var (approved, denied, expired) = _store.CountAuditEventsForDay(localNow.Date);
+        ApprovedTodayCount.Text = approved.ToString(CultureInfo.InvariantCulture);
+        DeniedTodayCount.Text = denied.ToString(CultureInfo.InvariantCulture);
+        ExpiredTodayCount.Text = expired.ToString(CultureInfo.InvariantCulture);
 
-        RefreshConfiguration();
-        RefreshInstallationStatus();
-        RefreshAutostart();
-        DiagnosticsUpdated.Text = $"Updated {DateTimeOffset.Now:t}";
-        var diagnosticsText = $"Updated {DateTimeOffset.Now:t}";
-        if (!string.Equals(diagnosticsText, _diagnosticsUpdatedText, StringComparison.Ordinal))
-        {
-            _diagnosticsUpdatedText = diagnosticsText;
-            DiagnosticsUpdated.Text = diagnosticsText;
-        }
+        if (OverviewPage.Visibility != Visibility.Visible) return;
+        var expirations = leases.Select(x => x.ExpiresAt).Concat(sessions.Select(x => x.ExpiresAt));
+        var next = NextOverviewUpdate(localNow, expirations);
+        var delay = next - DateTimeOffset.UtcNow;
+        _overviewRefresh.Interval = delay > TimeSpan.Zero ? delay : TimeSpan.FromMilliseconds(1);
+        _overviewRefresh.Start();
     }
 
-    private void RefreshConfiguration()
+    internal static DateTimeOffset NextOverviewUpdate(DateTimeOffset localNow, IEnumerable<long> expirations)
     {
+        var now = localNow.ToUnixTimeSeconds();
+        var next = new DateTimeOffset(localNow.Date.AddDays(1)).ToUnixTimeSeconds();
+        foreach (var expiry in expirations)
+        {
+            // Rounded-up minutes change at the next whole minute relative to this grant's expiry.
+            if (expiry > now) next = Math.Min(next, now + 1 + (expiry - now - 1) % 60);
+        }
+        return DateTimeOffset.FromUnixTimeSeconds(next);
+    }
+
+    private bool RefreshConfiguration(bool keepPendingMode)
+    {
+        SettingsStatusText.Text = string.Empty;
+        ModeNotice.Visibility = Visibility.Collapsed;
         try
         {
-            var config = UserConfigStore.Read();
-            var display = UserConfigStore.DisplayMode(config.AuthorityMode);
-            ProtectionModeText.Text = display;
-            OffModeRadio.IsChecked = config.AuthorityMode == "off";
-            SensitiveModeRadio.IsChecked = config.AuthorityMode == "high-assurance";
-            AllModeRadio.IsChecked = config.AuthorityMode == "all";
             ConfigPathText.Text = UserConfigStore.ConfigPath;
+            var config = UserConfigStore.Read();
+            var legacy = Environment.GetEnvironmentVariable("GITHUB_DELIVERY_REQUIRE_TRUSTED_AUTHORITY");
+            var modeOverride = Environment.GetEnvironmentVariable("GITHUB_DELIVERY_AUTHORITY_MODE");
+            var effective = UserConfigStore.ResolveEffectiveMode(config.AuthorityMode, legacy, modeOverride);
+            var display = UserConfigStore.DisplayMode(effective);
+            ProtectionModeText.Text = display;
+            if (legacy == "1" || modeOverride is not null)
+            {
+                ModeNotice.Text = $"This host uses “{display}” from the environment. Apply saves your choice for when the override is removed.";
+                ModeNotice.Visibility = Visibility.Visible;
+            }
+            if (!keepPendingMode || _storedMode != config.AuthorityMode) SetModeSelection(config.AuthorityMode);
+            _storedMode = config.AuthorityMode;
+            return true;
         }
         catch (Exception error)
         {
+            _storedMode = null;
+            SetModeSelection(null);
             ProtectionModeText.Text = "Configuration error";
-            SettingsStatusText.Text = error.Message;
-            ConfigPathText.Text = UserConfigStore.ConfigPath;
+            SettingsStatusText.Text = error.Message switch
+            {
+                "github_delivery_authority_mode_invalid" => "Check GITHUB_DELIVERY_AUTHORITY_MODE and restart the host.",
+                "github_delivery_config_schema_version_unsupported" => "Unsupported config version. Update Delivery Authority before saving.",
+                _ => "Cannot read the protection mode. Check the config file below, then reopen Settings.",
+            };
+            return false;
         }
     }
 
-    private void RefreshInstallationStatus()
+    private void SetModeSelection(string? mode)
+    {
+        OffModeRadio.IsChecked = mode == "off";
+        SensitiveModeRadio.IsChecked = mode == "high-assurance";
+        AllModeRadio.IsChecked = mode == "all";
+        OffModeRadio.IsEnabled = SensitiveModeRadio.IsEnabled = AllModeRadio.IsEnabled =
+            ApplyProtectionModeButton.IsEnabled = mode is not null;
+    }
+
+    private bool RefreshInstallationStatus()
     {
         try
         {
             var info = ReadHostVersionInfo();
             HostVersionText.Text = info?.Version ?? "Legacy / unversioned";
             HostSourceText.Text = info?.SourceCommit ?? "No release metadata found";
+            return true;
         }
         catch (Exception error)
         {
             HostVersionText.Text = "Version metadata error";
             HostSourceText.Text = error.Message;
+            return false;
         }
     }
 
@@ -151,11 +242,13 @@ internal sealed partial class ControlCenterWindow : Window
         {
             _refreshingAutostart = true;
             var state = AuthorityStartup.Read();
+            AutostartToggle.IsEnabled = true;
             AutostartToggle.IsOn = state.Enabled;
             AutostartStatusText.Text = state.Enabled ? "Enabled" : "Disabled";
         }
         catch (Exception error)
         {
+            AutostartToggle.IsEnabled = false;
             AutostartStatusText.Text = $"Could not read auto-start: {error.Message}";
         }
         finally
@@ -196,9 +289,9 @@ internal sealed partial class ControlCenterWindow : Window
         return new HostVersionInfo(version, sourceCommit);
     }
 
-    private void UpdateActivityList(IReadOnlyList<AuditEventRecord> events)
+    private void UpdateActivityList(IReadOnlyList<AuditEventRecord> events, DateTimeOffset localNow)
     {
-        var nextItems = ActivityListBuilder.Build(events, DateTimeOffset.Now);
+        var nextItems = ActivityListBuilder.Build(events, localNow);
         var snapshot = ActivityListBuilder.BuildSnapshot(nextItems);
         if (string.Equals(snapshot, _activitySnapshot, StringComparison.Ordinal))
         {
@@ -206,6 +299,9 @@ internal sealed partial class ControlCenterWindow : Window
         }
 
         _activitySnapshot = snapshot;
+        ActivityEmpty.Visibility = events.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ActivityList.Visibility = events.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ActivityHeader.Visibility = events.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         _activityItems.Clear();
         foreach (var item in nextItems)
         {
@@ -234,7 +330,7 @@ internal sealed partial class ControlCenterWindow : Window
         var showSettings = args.IsSettingsSelected;
         SettingsPage.Visibility = showSettings ? Visibility.Visible : Visibility.Collapsed;
         OverviewPage.Visibility = showSettings ? Visibility.Collapsed : Visibility.Visible;
-        if (showSettings) Refresh();
+        if (RootLayout?.IsLoaded == true) Refresh();
     }
 
     private void AllowlistList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -326,20 +422,24 @@ internal sealed partial class ControlCenterWindow : Window
 
     private void ApplyProtectionMode_Click(object sender, RoutedEventArgs e)
     {
-        var mode = SensitiveModeRadio.IsChecked == true
-            ? "high-assurance"
-            : AllModeRadio.IsChecked == true
-                ? "all"
-                : "off";
+        var mode = SensitiveModeRadio.IsChecked == true ? "high-assurance"
+            : AllModeRadio.IsChecked == true ? "all"
+            : OffModeRadio.IsChecked == true ? "off" : null;
+        if (mode is null || !ApplyProtectionModeButton.IsEnabled) return;
         try
         {
             UserConfigStore.WriteAuthorityMode(mode);
-            SettingsStatusText.Text = $"Saved: {UserConfigStore.DisplayMode(mode)}";
             Refresh();
+            if (ApplyProtectionModeButton.IsEnabled)
+                SettingsStatusText.Text = $"Saved: {UserConfigStore.DisplayMode(mode)}";
         }
         catch (Exception error)
         {
-            SettingsStatusText.Text = $"Could not save: {error.Message}";
+            Refresh(keepPendingMode: true);
+            if (ApplyProtectionModeButton.IsEnabled)
+                SettingsStatusText.Text = error.Message == "github_delivery_config_locked"
+                    ? "Another process is saving settings. Try again in a moment."
+                    : $"Could not save: {error.Message}";
         }
     }
 

@@ -99,6 +99,18 @@ function publicReceipt(receipt) {
   };
 }
 
+function localResult(reasons, path = null, receipt = null) {
+  return {
+    mode: "local",
+    active: true,
+    applicable: true,
+    valid: reasons.length === 0,
+    reasons,
+    path,
+    receipt: receipt ? publicReceipt(receipt) : null,
+  };
+}
+
 export function evaluateLocalCiEvidence({
   config,
   repo,
@@ -136,6 +148,8 @@ export function evaluateLocalCiEvidence({
 
   const head = String(headSha || "").trim().toLowerCase();
   if (!/^[0-9a-f]{40}$/.test(head)) fail("local_evidence_head_sha_invalid");
+  if (!Number.isSafeInteger(Number(pr)) || Number(pr) <= 0) fail("local_evidence_pr_required");
+  if (reasons.length) return localResult(reasons);
   const path = receiptPath || localEvidenceReceiptPath({ repo, pr, headSha: head });
 
   let receipt = null;
@@ -144,14 +158,13 @@ export function evaluateLocalCiEvidence({
   } else {
     try {
       receipt = JSON.parse(readFile(path, "utf8"));
+      if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) {
+        fail("local_evidence_invalid_receipt");
+        receipt = null;
+      }
     } catch {
       fail("local_evidence_invalid_json");
     }
-  }
-
-  if (receipt !== null && (typeof receipt !== "object" || Array.isArray(receipt))) {
-    fail("local_evidence_invalid_receipt");
-    receipt = null;
   }
 
   if (receipt) {
@@ -211,9 +224,9 @@ export function evaluateLocalCiEvidence({
       }
       if (!String(entry.command || "").trim()) fail("local_evidence_command_missing");
       if (!String(entry.scope || "").trim()) fail("local_evidence_scope_missing");
-      if (Number(entry.exitCode) !== 0) fail("local_evidence_command_failed");
+      if (entry.exitCode !== 0) fail("local_evidence_command_failed");
     }
-    if (Number(receipt.exitCode) !== 0) fail("local_evidence_exit_code_failed");
+    if (receipt.exitCode !== 0) fail("local_evidence_exit_code_failed");
 
     const completedAt = parseTimestamp(receipt.completedAt);
     const recordedAt = parseTimestamp(receipt.recordedAt);
@@ -263,15 +276,7 @@ export function evaluateLocalCiEvidence({
     }
   }
 
-  return {
-    mode: "local",
-    active: true,
-    applicable: true,
-    valid: reasons.length === 0,
-    reasons,
-    path,
-    receipt: receipt ? publicReceipt(receipt) : null,
-  };
+  return localResult(reasons, path, receipt);
 }
 
 export function resolveLocalCiEvidenceForSnapshot(

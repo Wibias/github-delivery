@@ -54,6 +54,14 @@ For machine-readable output:
 github-delivery trace-analyze ~/.github-delivery/debug-traces/grok-....jsonl --json
 ```
 
+Pass `-` as the input path to read from a pipeline in PowerShell 7.
+
+```powershell
+Get-Content -LiteralPath .\session.jsonl -Encoding utf8 | github-delivery trace-analyze - --json
+```
+
+Supply a single UTF-8 trace and close the input to finish the report. Blank lines are skipped. Invalid JSON stops analysis and reports the physical line number without echoing the line. Calls after the last edit are counted in trace order, including calls with the same timestamp as that edit.
+
 The analyzer reports duration, tool-call counts, failed calls, repeated argument/target/result fingerprints, target-fingerprint coverage, PR-publication attempts, serial discovery chains, polling calls, normalized token usage, and work after the final detected mutation. If a trace contains no target fingerprints, repeated-target evidence is reported as unavailable rather than as zero repeats. Recognized terminal state changes also participate in final-mutation analysis. The analyzer can emit heuristic flags for:
 
 - context churn

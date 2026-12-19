@@ -1,7 +1,19 @@
-import { lstatSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { lstatSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after } from "node:test";
+
+// Junctions exercise directory-link handling on Windows without requiring Developer Mode.
+export function linkFixtureDirectory(t, target, link) {
+  try {
+    symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+    return true;
+  } catch (error) {
+    if (process.platform !== "win32" || !["EPERM", "EACCES"].includes(error.code)) throw error;
+    t.skip(`Creating a Windows junction was denied (${error.code})`);
+    return false;
+  }
+}
 
 // Bind ownership at creation, including in helpers and at file scope. Never
 // discover cleanup targets by scanning the shared temporary directory.

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { tempFixture } from "../helpers/temp-fixture.mjs";
+import { linkFixtureDirectory, tempFixture } from "../helpers/temp-fixture.mjs";
 import { createAppServerWatchdogRouter } from "../../scripts/lib/codex-app-server-watchdog-proxy.mjs";
 
 const debugTraceModuleUrl = new URL("../../scripts/lib/codex-debug-trace.mjs", import.meta.url);
@@ -102,14 +102,13 @@ test("debug recorder creates no files while disabled and bounded JSONL while ena
 });
 
 test(
-  "debug recorder rejects a symlinked trace directory",
-  { skip: process.platform === "win32" },
-  async () => {
+  "debug recorder rejects a symlink or junction as its trace directory",
+  async (t) => {
     const module = await loadDebugTraceModule();
     assert.ok(module, "codex debug trace module is missing");
     const stateDir = tempFixture("gd-debug-trace-root-");
     const redirected = tempFixture("gd-debug-trace-target-");
-    symlinkSync(redirected, join(stateDir, "debug-traces"), "dir");
+    if (!linkFixtureDirectory(t, redirected, join(stateDir, "debug-traces"))) return;
 
     assert.throws(
       () => module.createCodexDebugTraceRecorder({
