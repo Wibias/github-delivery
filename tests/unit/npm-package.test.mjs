@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import test from "node:test";
 
+import { resolveNpmCli } from "../../scripts/lib/npm-cli.mjs";
 import { parseNpmPackJson } from "../../scripts/lib/npm-pack-json.mjs";
+import { boundedSpawnSync } from "../../scripts/lib/subprocess-policy.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
-const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
 
 const REQUIRED_RUNTIME = new Set([
   "scripts/github-delivery-cli.mjs",
@@ -69,10 +69,10 @@ const ALWAYS_ALLOWED = new Set([
 ]);
 
 function runNpm(args, cwd = ROOT) {
-  return spawnSync(NPM, args, {
+  return boundedSpawnSync(process.execPath, [resolveNpmCli(), ...args], {
     cwd,
     encoding: "utf8",
-    shell: process.platform === "win32",
+    windowsHide: true,
     env: {
       ...process.env,
       npm_config_audit: "false",
@@ -149,7 +149,7 @@ test("npm pack contains only supported runtime files plus npm's mandatory docs/m
 });
 
 test("repository package validator accepts the exact packed runtime surface", () => {
-  const result = spawnSync(process.execPath, [join(ROOT, "scripts", "validate-npm-package.mjs")], {
+  const result = boundedSpawnSync(process.execPath, [join(ROOT, "scripts", "validate-npm-package.mjs")], {
     cwd: ROOT,
     encoding: "utf8",
   });
@@ -159,8 +159,8 @@ test("repository package validator accepts the exact packed runtime surface", ()
 test("a real packed tarball runs supported entrypoints after an offline local install", () => {
   const root = mkdtempSync(join(tmpdir(), "github-delivery-npm-package-test-"));
   try {
-    const packDir = join(root, "pack");
-    const installDir = join(root, "install");
+    const packDir = join(root, "packed files");
+    const installDir = join(root, "offline install");
     mkdirSync(packDir, { recursive: true });
     writeFileSync(join(root, "package.json"), "{}\n", "utf8");
 
@@ -177,6 +177,7 @@ test("a real packed tarball runs supported entrypoints after an offline local in
 
     const installResult = runNpm([
       "install",
+      "--offline",
       "--ignore-scripts",
       "--no-audit",
       "--no-fund",
@@ -194,13 +195,21 @@ test("a real packed tarball runs supported entrypoints after an offline local in
       "scripts",
       "github-delivery-cli.mjs",
     );
-    const help = spawnSync(process.execPath, [cli, "--help"], {
+    const help = boundedSpawnSync(process.execPath, [cli, "--help"], {
       cwd: root,
       encoding: "utf8",
     });
     assert.equal(help.status, 0, help.stderr || help.stdout);
     assert.match(help.stdout, /github-delivery update/);
     assert.match(help.stdout, /guided setup/i);
+
+    const trace = boundedSpawnSync(process.execPath, [cli, "trace-analyze", "-", "--json"], {
+      cwd: root,
+      encoding: "utf8",
+      input: '{"type":"item_started","itemType":"read_file"}\n',
+    });
+    assert.equal(trace.status, 0, trace.stderr);
+    assert.equal(JSON.parse(trace.stdout).toolCalls, 1);
 
     const grokTrace = join(
       installDir,
@@ -209,7 +218,7 @@ test("a real packed tarball runs supported entrypoints after an offline local in
       "scripts",
       "grok-trace.mjs",
     );
-    const grokTraceUsage = spawnSync(process.execPath, [grokTrace], {
+    const grokTraceUsage = boundedSpawnSync(process.execPath, [grokTrace], {
       cwd: root,
       encoding: "utf8",
     });

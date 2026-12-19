@@ -8,6 +8,8 @@
     mc:Ignorable="d"
     Title="Delivery Authority">
 
+  <!-- Adaptive triggers need a Control to host the window's visual states. -->
+  <UserControl>
     <Grid x:Name="RootLayout"
           Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
         <VisualStateManager.VisualStateGroups>
@@ -60,6 +62,7 @@
                         <Setter Target="DashboardPrimaryColumn.Width" Value="*" />
                         <Setter Target="DashboardSecondaryColumn.Width" Value="*" />
                         <Setter Target="DashboardCardsGrid.ColumnSpacing" Value="16" />
+                        <Setter Target="DiagnosticsCard.Margin" Value="0" />
                         <Setter Target="DashboardRow3.Height" Value="0" />
                         <Setter Target="DashboardRow4.Height" Value="0" />
 
@@ -95,6 +98,7 @@
                         <Setter Target="DashboardPrimaryColumn.Width" Value="2.15*" />
                         <Setter Target="DashboardSecondaryColumn.Width" Value="*" />
                         <Setter Target="DashboardCardsGrid.ColumnSpacing" Value="16" />
+                        <Setter Target="DiagnosticsCard.Margin" Value="0" />
                         <Setter Target="DashboardRow3.Height" Value="0" />
                         <Setter Target="DashboardRow4.Height" Value="0" />
 
@@ -163,7 +167,9 @@
                                            Opacity="0.72"
                                            TextWrapping="WrapWholeWords" />
                             </StackPanel>
-                            <Border Grid.Column="1"
+                            <Border x:Name="SettingsReady"
+                                    Grid.Column="1"
+                                    Visibility="Collapsed"
                                     Padding="10,5"
                                     CornerRadius="6"
                                     Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
@@ -172,8 +178,17 @@
                                     <Ellipse Width="8"
                                              Height="8"
                                              Fill="{ThemeResource SystemFillColorSuccessBrush}" />
-                                    <TextBlock Text="READY" FontWeight="SemiBold" />
+                                    <TextBlock Text="SETTINGS READY" FontWeight="SemiBold" />
                                 </StackPanel>
+                            </Border>
+                            <Border x:Name="SettingsWarning"
+                                    Grid.Column="1"
+                                    Visibility="Collapsed"
+                                    Padding="10,5"
+                                    CornerRadius="6"
+                                    Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                                    VerticalAlignment="Top">
+                                <TextBlock Text="CHECK SETTINGS" FontWeight="SemiBold" />
                             </Border>
                         </Grid>
 
@@ -206,8 +221,8 @@
                                             Spacing="3">
                                     <FontIcon Glyph="&#xE83D;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                     <TextBlock x:Name="AllowlistedCount" Text="0" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Repositories" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Allowlisted" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Allowlisted repositories" Style="{StaticResource CaptionTextBlockStyle}"
+                                               TextAlignment="Center" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel x:Name="SummaryMetric1"
                                             Grid.Row="0"
@@ -217,8 +232,8 @@
                                             Spacing="3">
                                     <FontIcon Glyph="&#xE8D7;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                     <TextBlock x:Name="ActiveGrantCount" Text="0" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Active" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Grants" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Active grants" Style="{StaticResource CaptionTextBlockStyle}"
+                                               TextAlignment="Center" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel x:Name="SummaryMetric2"
                                             Grid.Row="0"
@@ -228,8 +243,8 @@
                                             Spacing="3">
                                     <FontIcon Glyph="&#xE73E;" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
                                     <TextBlock x:Name="ApprovedTodayCount" Text="0" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Approved" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Today" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Approved today" Style="{StaticResource CaptionTextBlockStyle}"
+                                               TextAlignment="Center" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel x:Name="SummaryMetric3"
                                             Grid.Row="1"
@@ -239,8 +254,8 @@
                                             Spacing="3">
                                     <FontIcon Glyph="&#xE711;" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
                                     <TextBlock x:Name="DeniedTodayCount" Text="0" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Denied" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Today" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Denied today" Style="{StaticResource CaptionTextBlockStyle}"
+                                               TextAlignment="Center" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel x:Name="SummaryMetric4"
                                             Grid.Row="1"
@@ -250,8 +265,8 @@
                                             Spacing="3">
                                     <FontIcon Glyph="&#xE823;" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                                     <TextBlock x:Name="ExpiredTodayCount" Text="0" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Expired" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Today" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Expired today" Style="{StaticResource CaptionTextBlockStyle}"
+                                               TextAlignment="Center" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -289,26 +304,30 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="Recent activity / Audit trail"
                                                    FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis"
+                                                   TextWrapping="Wrap"
                                                    VerticalAlignment="Center" />
                                     </Grid>
-                                    <Grid x:Name="ActivityColumnsHeader"
-                                          Visibility="Collapsed"
-                                          ColumnSpacing="10"
-                                          Opacity="0.65">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="72" />
-                                            <ColumnDefinition Width="1.1*" />
-                                            <ColumnDefinition Width="1.4*" />
-                                            <ColumnDefinition Width="92" />
-                                            <ColumnDefinition Width="90" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="Time" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="1" Text="Repository" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="2" Text="Action" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="3" Text="Status" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="4" Text="Actor" TextTrimming="CharacterEllipsis" />
-                                    </Grid>
+                                    <TextBlock x:Name="ActivityEmpty"
+                                               TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Border x:Name="ActivityHeader" Padding="16,0,12,0">
+                                        <Grid x:Name="ActivityColumnsHeader"
+                                              Visibility="Collapsed"
+                                              ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="48" />
+                                                <ColumnDefinition Width="1.4*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="70" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Time" />
+                                            <TextBlock Grid.Column="1" Text="Repository" />
+                                            <TextBlock Grid.Column="2" Text="Action" />
+                                            <TextBlock Grid.Column="3" Text="Status" />
+                                            <TextBlock Grid.Column="4" Text="Actor" />
+                                        </Grid>
+                                    </Border>
                                     <ListView x:Name="ActivityList"
                                               SelectionMode="None"
                                               IsItemClickEnabled="False"
@@ -332,29 +351,30 @@
                                                 </local:ActivityListItemTemplateSelector.DaySeparatorTemplate>
                                                 <local:ActivityListItemTemplateSelector.EventTemplate>
                                                     <DataTemplate x:DataType="local:ActivityEventItem">
-                                                        <Grid ColumnSpacing="12" Padding="0,2">
+                                                        <Grid ColumnSpacing="10" Padding="0,5">
                                                             <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="56" />
+                                                                <ColumnDefinition Width="48" />
                                                                 <ColumnDefinition Width="1.4*" />
-                                                                <ColumnDefinition Width="1.4*" />
-                                                                <ColumnDefinition Width="92" />
-                                                                <ColumnDefinition Width="90" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="76" />
+                                                                <ColumnDefinition Width="70" />
                                                             </Grid.ColumnDefinitions>
                                                             <TextBlock Text="{x:Bind Time}"
                                                                        FontFamily="Cascadia Mono, Consolas"
                                                                        TextTrimming="CharacterEllipsis" />
                                                             <TextBlock Grid.Column="1"
                                                                        Text="{x:Bind RepositoryDisplay}"
-                                                                       TextTrimming="CharacterEllipsis" />
+                                                                       TextWrapping="Wrap"
+                                                                       IsTextSelectionEnabled="True" />
                                                             <TextBlock Grid.Column="2"
                                                                        Text="{x:Bind Action}"
-                                                                       TextTrimming="CharacterEllipsis" />
+                                                                       TextWrapping="Wrap" />
                                                             <TextBlock Grid.Column="3"
                                                                        Text="{x:Bind Status}"
-                                                                       TextTrimming="CharacterEllipsis" />
+                                                                       TextWrapping="Wrap" />
                                                             <TextBlock Grid.Column="4"
                                                                        Text="{x:Bind Actor}"
-                                                                       TextTrimming="CharacterEllipsis" />
+                                                                       TextWrapping="Wrap" />
                                                         </Grid>
                                                     </DataTemplate>
                                                 </local:ActivityListItemTemplateSelector.EventTemplate>
@@ -375,38 +395,44 @@
                                     BorderThickness="1"
                                     Margin="0,0,0,16">
                                 <StackPanel Spacing="10">
-                                    <Grid x:Name="AllowlistHeaderGrid" ColumnSpacing="12">
+                                    <Grid x:Name="AllowlistHeaderGrid" RowSpacing="10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
                                         <TextBlock Text="Repository allowlist"
                                                    FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis"
+                                                   TextWrapping="Wrap"
                                                    VerticalAlignment="Center" />
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
                                             <Button x:Name="AddRepositoryButton"
                                                     Content="+ Add repository"
-                                                    Padding="7,2"
                                                     Click="AddRepository_Click" />
                                             <Button x:Name="RemoveRepositoryButton"
                                                     Content="Remove selected"
-                                                    Padding="7,2"
                                                     IsEnabled="False"
                                                     Click="RemoveRepository_Click" />
                                         </StackPanel>
                                     </Grid>
+                                    <TextBlock x:Name="AllowlistEmpty"
+                                               Text="No repositories allowlisted."
+                                               TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <ListView x:Name="AllowlistList"
                                               SelectionMode="Single"
                                               SelectionChanged="AllowlistList_SelectionChanged"
-                                              MinHeight="135"
+                                              MaxHeight="240"
                                               HorizontalContentAlignment="Stretch"
                                               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                         <ListView.ItemTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding}"
-                                                           TextWrapping="WrapWholeWords"
-                                                           TextTrimming="CharacterEllipsis" />
+                                                           Padding="0,5"
+                                                           TextWrapping="Wrap" />
                                             </DataTemplate>
                                         </ListView.ItemTemplate>
                                     </ListView>
@@ -428,33 +454,40 @@
                                     BorderThickness="1"
                                     Margin="0,0,0,16">
                                 <StackPanel Spacing="10">
-                                    <Grid x:Name="GrantHeaderGrid" ColumnSpacing="12">
+                                    <Grid x:Name="GrantHeaderGrid" RowSpacing="10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
                                         <TextBlock Text="Active temporary grants"
                                                    FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis"
+                                                   TextWrapping="Wrap"
                                                    VerticalAlignment="Center" />
                                         <Button x:Name="RevokeGrantButton"
-                                                Grid.Column="1"
+                                                Grid.Row="1"
                                                 Content="Revoke selected"
-                                                Padding="7,2"
                                                 IsEnabled="False"
                                                 Click="RevokeGrant_Click" />
                                     </Grid>
+                                    <TextBlock x:Name="GrantsEmpty"
+                                               Text="No active branch leases or PR sessions."
+                                               TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <ListView x:Name="GrantList"
                                               SelectionMode="Single"
                                               SelectionChanged="GrantList_SelectionChanged"
-                                              MinHeight="145"
+                                              MaxHeight="240"
                                               HorizontalContentAlignment="Stretch"
                                               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                         <ListView.ItemTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding}"
-                                                           TextWrapping="WrapWholeWords"
-                                                           TextTrimming="CharacterEllipsis" />
+                                                           Padding="0,5"
+                                                           TextWrapping="Wrap" />
                                             </DataTemplate>
                                         </ListView.ItemTemplate>
                                     </ListView>
@@ -483,12 +516,12 @@
                                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                                   VerticalAlignment="Center" />
                                         <StackPanel Grid.Column="1" MinWidth="0">
-                                            <TextBlock Text="All systems operational"
+                                            <TextBlock x:Name="DiagnosticsTitle"
                                                        FontWeight="SemiBold"
-                                                       TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="No issues detected."
+                                                       TextWrapping="Wrap" />
+                                            <TextBlock x:Name="DiagnosticsDetail"
                                                        Style="{StaticResource CaptionTextBlockStyle}"
-                                                       TextTrimming="CharacterEllipsis" />
+                                                       TextWrapping="Wrap" />
                                         </StackPanel>
                                         <TextBlock x:Name="DiagnosticsUpdated"
                                                    Grid.Column="2"
@@ -516,7 +549,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="Protection mode"
-                                                   TextTrimming="CharacterEllipsis" />
+                                                   TextWrapping="Wrap" />
                                         <TextBlock x:Name="ProtectionModeText"
                                                    Grid.Column="1"
                                                    Text="Loading…"
@@ -563,6 +596,9 @@
                                 Margin="0,0,0,16">
                             <StackPanel Spacing="16">
                                 <TextBlock Text="Protection mode" FontWeight="SemiBold" FontSize="16" />
+                                <TextBlock x:Name="ModeNotice" Visibility="Collapsed"
+                                           TextWrapping="Wrap" FontWeight="SemiBold"
+                                           AutomationProperties.LiveSetting="Polite" />
                                 <RadioButton x:Name="OffModeRadio" GroupName="ProtectionMode" Content="Off" />
                                 <TextBlock Text="No Windows Hello prompts. Normal GitHub Delivery authorization, workflow, head-freshness and policy rules still apply."
                                            Margin="28,-10,0,0"
@@ -585,13 +621,14 @@
                                     </Grid.ColumnDefinitions>
                                     <Button x:Name="ApplyProtectionModeButton"
                                             Content="Apply"
+                                            IsEnabled="False"
                                             Style="{StaticResource AccentButtonStyle}"
                                             Click="ApplyProtectionMode_Click" />
                                     <TextBlock x:Name="SettingsStatusText"
                                                Grid.Column="1"
                                                VerticalAlignment="Center"
-                                               Opacity="0.72"
-                                               TextWrapping="WrapWholeWords" />
+                                               AutomationProperties.LiveSetting="Polite"
+                                               TextWrapping="Wrap" />
                                 </Grid>
                             </StackPanel>
                         </Border>
@@ -628,7 +665,8 @@
                                                Grid.Column="1"
                                                Text="Unknown"
                                                FontFamily="Cascadia Mono, Consolas"
-                                               TextTrimming="CharacterEllipsis" />
+                                               IsTextSelectionEnabled="True"
+                                               TextWrapping="Wrap" />
                                 </Grid>
 
                                 <Grid ColumnSpacing="16">
@@ -641,7 +679,8 @@
                                                Grid.Column="1"
                                                Text="Unknown"
                                                FontFamily="Cascadia Mono, Consolas"
-                                               TextWrapping="WrapWholeWords" />
+                                               IsTextSelectionEnabled="True"
+                                               TextWrapping="Wrap" />
                                 </Grid>
 
                                 <Grid ColumnSpacing="16" Margin="0,4,0,0">
@@ -671,4 +710,5 @@
             </Grid>
         </NavigationView>
     </Grid>
+  </UserControl>
 </Window>

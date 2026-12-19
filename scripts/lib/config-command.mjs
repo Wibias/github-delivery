@@ -1,7 +1,9 @@
+import { withExclusiveInstallLock } from "./install-lock.mjs";
 import {
   resolveCiEvidenceMode,
   readUserConfig,
   resolveAuthorityMode,
+  userConfigPath,
   withCiEvidenceRepository,
   writeUserConfig,
 } from "./user-config.mjs";
@@ -44,10 +46,11 @@ export function runConfigCommand({ argv = [], env = process.env, dependencies = 
   const read = dependencies.readUserConfig || readUserConfig;
   const write = dependencies.writeUserConfig || writeUserConfig;
   const options = parseConfigArgs(argv);
-  const current = read({ env });
-  let stored = current;
-  if (options.authorityMode || options.ciEvidenceMode) {
-    let next = current.config;
+  const path = (dependencies.userConfigPath || userConfigPath)({ env });
+  const updating = options.authorityMode || options.ciEvidenceMode;
+
+  function update() {
+    let next = read({ path, env }).config;
     if (options.authorityMode) {
       next = {
         ...next,
@@ -61,13 +64,24 @@ export function runConfigCommand({ argv = [], env = process.env, dependencies = 
         waiver: options.waiver,
       });
     }
-    stored = write(next);
+    return write(next, { path, env });
+  }
+
+  // UserConfigStore in the Windows host takes this same lock before reading.
+  let stored;
+  try {
+    stored = updating
+      ? withExclusiveInstallLock(`${path}.lock`, update)
+      : read({ path, env });
+  } catch (error) {
+    if (error.message !== "install_lock_held") throw error;
+    throw new Error("github_delivery_config_locked", { cause: error });
   }
   return {
     schemaVersion: 1,
     kind: "github-delivery/user-configuration",
     path: stored.path,
-    source: options.authorityMode || options.ciEvidenceMode ? "updated" : current.source,
+    source: updating ? "updated" : stored.source,
     config: stored.config,
     effectiveAuthorityMode: resolveAuthorityMode({ config: stored.config, env }),
     effectiveCiEvidenceMode: options.repository

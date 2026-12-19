@@ -133,6 +133,42 @@ test("valid same-head receipt passes and remote mode stays inactive", () => {
   assert.equal(remote.valid, false);
 });
 
+test("incomplete snapshot identity blocks local evidence before accessing the filesystem", () => {
+  for (const [invalid, reason] of [
+    [{ headSha: "head-a" }, "local_evidence_head_sha_invalid"],
+    [{ pr: 0 }, "local_evidence_pr_required"],
+  ]) {
+    const result = evaluate({}, {
+      ...invalid,
+      exists: () => assert.fail("incomplete identity must not read a receipt"),
+    });
+    assert.equal(result.valid, false);
+    assert.equal(result.path, null);
+    assert.ok(result.reasons.includes(reason));
+    const gate = evaluateRequiredChecksSnapshot(snapshotWithFailingRemoteCheck(), { localEvidence: result });
+    assert.equal(gate.decision, "blocked");
+    assert.ok(gate.blockers.includes(reason));
+  }
+});
+
+test("a JSON null receipt cannot satisfy local checks", () => {
+  const value = fixture();
+  writeFileSync(value.receiptPath, "null");
+  const result = evaluate(value);
+  assert.equal(result.valid, false);
+  assert.deepEqual(result.reasons, ["local_evidence_invalid_receipt"]);
+});
+
+test("successful CI requires numeric zero exit codes on the receipt and each command", () => {
+  const value = fixture();
+  for (const exitCode of [null, false, "", "0"]) {
+    writeReceipt(value, { exitCode });
+    assert.ok(evaluate(value).reasons.includes("local_evidence_exit_code_failed"));
+    writeReceipt(value, { commands: [{ command: "npm test", scope: "unit", exitCode }] });
+    assert.ok(evaluate(value).reasons.includes("local_evidence_command_failed"));
+  }
+});
+
 test("missing or foreign receipt stays blocked", () => {
   const value = fixture();
   assert.ok(evaluate(value).reasons.includes("local_evidence_missing"));

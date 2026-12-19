@@ -75,16 +75,21 @@ function normalizePayload(path, buffer) {
   return Buffer.from(buffer.toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), "utf8");
 }
 
-function walkFiles(root, start, output) {
+function walkFiles(root, start, output, entry) {
   const absolute = join(root, start);
-  if (!existsSync(absolute)) return;
-  const info = lstatSync(absolute);
+  if (!entry && !existsSync(absolute)) return;
+  const info = entry ?? lstatSync(absolute);
   if (info.isSymbolicLink()) throw new Error(`runtime payload cannot contain a symlink: ${start}`);
   if (info.isFile()) {
     output.push(toPosix(start));
     return;
   }
-  for (const entry of readdirSync(absolute).sort()) walkFiles(root, join(start, entry), output);
+  // Ship the Windows project sources, independent of any previous local .NET build.
+  const hostProject = toPosix(start) === "authority-host/windows/GitHubDeliveryAuthority";
+  for (const child of readdirSync(absolute, { withFileTypes: true })) {
+    if (hostProject && child.isDirectory() && /^(bin|obj)$/i.test(child.name)) continue;
+    walkFiles(root, join(start, child.name), output, child);
+  }
 }
 
 export function collectRuntimeFiles(root) {

@@ -26,7 +26,9 @@ node scripts/github-delivery-config.mjs --authority-mode high-assurance
 node scripts/github-delivery-config.mjs --authority-mode all
 ```
 
-On Windows, the same stored preference is available in **Control Center > Settings** as **Off**, **Sensitive actions**, and **Every GitHub write**. Both paths write the same persistent user configuration; environment-variable overrides can still make the effective mode stricter than the stored preference.
+On Windows, the same stored preference is available in **Control Center > Settings** as **Off**, **Sensitive actions**, and **Every GitHub write**. The host and CLI share the same configuration file. A process can use a different mode if its environment overrides this preference. Check the effective mode in that process.
+
+Both writers take the same lock before updating the configuration. If a save reports `github_delivery_config_locked`, wait for the other writer to finish, check the current settings and retry.
 
 The config is global for the user's github-delivery installation and lives outside the installed skill directory.
 
@@ -42,7 +44,7 @@ node scripts/github-delivery-config.mjs --show --repository OWNER/REPO
 
 The local mode is stored in user configuration schema 2 and never read from repository files. It records the repository identity, the waiver reference, and the time of the change. Without an entry for the repository, remote checks remain authoritative.
 
-A merge with local mode active requires a matching receipt:
+A merge with local mode active requires a matching receipt. The receipt and each command must record a numeric exit code of zero.
 
 ```bash
 node scripts/local-ci-receipt.mjs OWNER/REPO PR --log PATH\to\run.log \

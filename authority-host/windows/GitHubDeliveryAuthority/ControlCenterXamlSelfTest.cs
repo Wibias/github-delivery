@@ -1,3 +1,6 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
 namespace GitHubDeliveryAuthority;
 
 internal static class ControlCenterXamlSelfTest
@@ -13,8 +16,18 @@ internal static class ControlCenterXamlSelfTest
         {
             using var store = new StateStore(Path.Combine(root, "authority.db"));
             var window = new ControlCenterWindow(store);
-            window.PrepareForExit();
-            window.Close();
+            try
+            {
+                // A Grid directly under Window loads, but its adaptive triggers never run.
+                if (window.Content is not UserControl { Content: FrameworkElement dashboard } ||
+                    !VisualStateManager.GetVisualStateGroups(dashboard).Any(group => group.Name == "DashboardLayoutStates"))
+                    throw new InvalidOperationException("control_center_dashboard_states_unavailable");
+            }
+            finally
+            {
+                window.PrepareForExit();
+                window.Close();
+            }
 
             var longSummary = string.Join(
                 Environment.NewLine,

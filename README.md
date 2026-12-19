@@ -404,7 +404,10 @@ Opt-in agent traces can be inspected locally for tool-use efficiency without per
 ```bash
 github-delivery trace-analyze ~/.github-delivery/debug-traces/grok-....jsonl
 github-delivery trace-analyze ~/.github-delivery/debug-traces/grok-....jsonl --json
+github-delivery trace-analyze - --json < session.jsonl
 ```
+
+Use `-` to read one trace from standard input. The analyzer processes the file incrementally and prints the report at end of input. Memory use depends on the longest line and the number of distinct fingerprints needed to count repeats exactly.
 
 The analyzer surfaces repeated arguments, targets, and results; serial discovery; polling; context churn; normalized token usage; and work after the final detected mutation. Its flags are heuristics, not correctness verdicts. Fingerprints are intentionally unstable across traces, and neither the source payload nor the per-trace salt is persisted.
 
@@ -515,6 +518,8 @@ Run the canonical repository gate:
 ```bash
 npm run check
 ```
+
+The syntax check parses each `.mjs` file without loading its imports or running it. On Node versions that support `--experimental-vm-modules`, the checker can emit an experimental API warning. It uses `node --check` for individual diagnostics and when the batch parser is unavailable.
 
 Useful focused commands:
 

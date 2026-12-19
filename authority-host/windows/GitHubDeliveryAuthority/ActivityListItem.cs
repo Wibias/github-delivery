@@ -31,18 +31,7 @@ internal static class ActivityListBuilder
         IReadOnlyList<AuditEventRecord> events,
         DateTimeOffset nowLocal)
     {
-        if (events.Count == 0)
-        {
-            return new ActivityListItem[]
-            {
-                new ActivityEventItem(
-                    string.Empty,
-                    "No audit events recorded yet.",
-                    string.Empty,
-                    string.Empty,
-                    string.Empty),
-            };
-        }
+        if (events.Count == 0) return Array.Empty<ActivityListItem>();
 
         var items = new List<ActivityListItem>(events.Count + 4);
         DateOnly? currentDay = null;

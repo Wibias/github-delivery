@@ -1,16 +1,34 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { createReadStream } from "node:fs";
 
 import { parseBootstrapArgs } from "./lib/bootstrap-cli.mjs";
-import { runBootstrap } from "./lib/bootstrap-command.mjs";
+import { isDirectExecution } from "./lib/direct-execution.mjs";
 import {
-  analyzeTraceEvents,
-  parseTraceJsonl,
+  analyzeTraceStream,
   renderTraceAnalysis,
 } from "./lib/trace-analyze.mjs";
 
-export const HELP_TEXT = `GitHub Delivery\n\nUsage:\n  github-delivery\n  github-delivery install [--target PATH]\n  github-delivery setup [--target PATH]\n  github-delivery start\n  github-delivery autostart [on|off|status]\n  github-delivery doctor [--target PATH] [--json]\n  github-delivery update [--target PATH] [--apply [--replace-local-modifications]]\n  github-delivery trace-analyze <trace.jsonl> [--json]\n\nBare invocation launches guided setup.\nDoctor is human-readable by default; add --json for the raw machine report.\nUpdate is dry-run by default; add --apply only after reviewing the plan. If reviewed local changes intentionally need to be replaced by the verified release, add --replace-local-modifications together with --apply; the old installation is backed up first.\nTrace analysis is local and human-readable by default; add --json for machine-readable efficiency metrics.\n`;
+export const HELP_TEXT = `GitHub Delivery
+
+Usage:
+  github-delivery
+  github-delivery install [--target PATH]
+  github-delivery setup [--target PATH]
+  github-delivery start
+  github-delivery autostart [on|off|status]
+  github-delivery doctor [--target PATH] [--json]
+  github-delivery update [--target PATH] [--apply [--replace-local-modifications]]
+  github-delivery trace-analyze <trace.jsonl|-> [--json]
+
+Bare invocation launches guided setup.
+Doctor is human-readable by default. Add --json for the raw machine report.
+Update is dry-run by default. Add --apply only after reviewing the plan.
+To replace reviewed local changes with a verified release, use
+--replace-local-modifications together with --apply. The old installation
+is backed up first.
+Trace analysis runs locally. Use - to read JSONL from stdin or --json for
+machine-readable efficiency metrics.
+`;
 
 function value(value, fallback = "unknown") {
   if (value === null || value === undefined || value === "") return fallback;
@@ -344,28 +362,23 @@ export function renderCommandError(error, stderr = process.stderr, argv = proces
   stderr.write("GitHub Delivery does not force-kill blocking processes automatically.\n");
 }
 
-function runTraceAnalyze(argv, stdout) {
+async function runTraceAnalyze(argv, stdout) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    stdout.write(HELP_TEXT);
+    return { action: "help" };
+  }
   const json = argv.includes("--json");
   const positional = argv.slice(1).filter((arg) => arg !== "--json");
   if (positional.length !== 1 || positional[0].startsWith("--")) {
     throw new Error("trace-analyze requires exactly one JSONL trace path");
   }
   const path = positional[0];
-  const events = parseTraceJsonl(readFileSync(path, "utf8"));
-  const analysis = analyzeTraceEvents(events);
+  const input = path === "-" ? process.stdin : createReadStream(path, { highWaterMark: 256 * 1024 });
+  const analysis = await analyzeTraceStream(input);
   stdout.write(json
     ? `${JSON.stringify(analysis, null, 2)}\n`
     : renderTraceAnalysis(analysis));
   return { action: "trace-analyze", path, analysis };
-}
-
-function isDirectExecution(entry = process.argv[1]) {
-  if (!entry) return false;
-  try {
-    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
 }
 
 export async function main(argv = process.argv.slice(2), dependencies = {}) {
@@ -386,12 +399,13 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
       renderUpdateProgress(event, stdout);
     };
   }
-  const result = await (runtimeDependencies.runBootstrap || runBootstrap)(argv, runtimeDependencies);
+  const run = runtimeDependencies.runBootstrap || (await import("./lib/bootstrap-command.mjs")).runBootstrap;
+  const result = await run(argv, runtimeDependencies);
   printResult(result, { stdout, options });
   return result;
 }
 
-if (isDirectExecution()) {
+if (isDirectExecution(import.meta.url)) {
   main().catch((error) => {
     renderCommandError(error, process.stderr, process.argv.slice(2));
     process.exitCode = 1;

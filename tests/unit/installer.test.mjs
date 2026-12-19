@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 
-import { tempFixture } from "../helpers/temp-fixture.mjs";
+import { linkFixtureDirectory, tempFixture } from "../helpers/temp-fixture.mjs";
 import { parseInstallArgs } from "../../scripts/install-skill.mjs";
 import {
   applyInstallation,
@@ -250,14 +250,14 @@ test("legacy migration mode does not authorize an arbitrary same-version target"
   assert.notEqual(plan.action, "migrate-legacy");
 });
 
-test("classifies symlink targets as conflicts", { skip: process.platform === "win32" }, () => {
+test("classifies directory symlink and junction targets as conflicts", (t) => {
   const root = tempFixture("github-delivery-install-test-");
   const source = join(root, "source");
   const linked = join(root, "linked");
   const target = join(root, "target");
   skill(source, "0.1.0");
   skill(linked, "0.0.1");
-  symlinkSync(linked, target, "dir");
+  if (!linkFixtureDirectory(t, linked, target)) return;
   const plan = planInstallation({ source, target });
   assert.equal(plan.action, "replace-symlink");
   assert.equal(plan.allowed, false);
