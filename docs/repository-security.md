@@ -117,6 +117,8 @@ A dry run exercises packing and publication without comparing an existing regist
 
 The publisher verifies the file list and SHA-512 digest before passing the same archive to [pnpm publish](https://pnpm.io/cli/publish). It accepts a previously published version only when the digest matches. A registry lookup failure, audit outage, failed signature check or unverified upload fails the job. Inspect Dependabot after changing the lock. Never hide an advisory with a manifest override or dismiss an unresolved finding.
 
+After a successful upload, the publisher checks the exact version immediately. If npm has yet to list the version or pnpm returns an empty integrity field, it retries only the metadata read. The waits total at most ten minutes, excluding the time spent running pnpm. The job reports each wait on stderr. A different checksum, malformed response or failed command stops verification immediately. If the checksum never appears, the job fails. Check the registry before starting any recovery. An empty field during the initial preflight never authorizes an upload.
+
 ### Recover npm publication for the current stable release
 
 If the original tag contains a blocked publisher, merge a reviewed repair on the default branch while the package version still matches the latest stable GitHub Release. Run **Create Release Tag** on that branch with both `publish_npm` and `npm_recovery` enabled. This creates a protected `vX.Y.Z-npm.1` tag for the publisher. The original tag stays in place. Recovery skips both the Windows asset build and GitHub Release publication.

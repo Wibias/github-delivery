@@ -65,10 +65,24 @@ test("post-publish verification remains fail-visible after the bounded visibilit
   assert.deepEqual(sleeps, [10, 20]);
 });
 
-test("default propagation retry budget is bounded to one minute", () => {
+test("the default verification window covers npm making the checksum visible after 80 seconds", () => {
+  let elapsed = 0;
+  const result = verifyPublishedPackageIntegrity({
+    npmCli: "pnpm",
+    spec: SPEC,
+    expectedIntegrity: INTEGRITY,
+    sleep: milliseconds => { elapsed += milliseconds; },
+    lookup: () => elapsed < 80_000 ? null : INTEGRITY,
+  });
+
+  assert.equal(result, INTEGRITY);
+  assert.ok(elapsed >= 80_000 && elapsed <= 110_000);
+});
+
+test("default propagation waits are bounded to ten minutes", () => {
   assert.equal(
     DEFAULT_PUBLISH_VERIFY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0),
-    60_000,
+    600_000,
   );
 });
 
@@ -140,7 +154,7 @@ test("only an explicit missing version permits publishing", () => {
   }
 });
 
-function publisherFixture(t, { existing, tamper, files, version = "0.8.0" } = {}) {
+function publisherFixture(t, { existing, tamper, files, version = "0.8.0", sleep, afterPublish } = {}) {
   const root = mkdtempSync(join(tmpdir(), "gd-npm-publish-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const pkg = {
@@ -168,6 +182,7 @@ function publisherFixture(t, { existing, tamper, files, version = "0.8.0" } = {}
     assert.ok(args.includes("--registry=" + registry));
     if (args[0] === "view") {
       assert.equal(args[1], SPEC);
+      if (published && afterPublish) return afterPublish(integrity);
       const value = published || existing === "same" ? integrity : existing;
       return value ? { status: 0, stdout: JSON.stringify(value) } : missing(SPEC);
     }
@@ -185,7 +200,7 @@ function publisherFixture(t, { existing, tamper, files, version = "0.8.0" } = {}
     ACTIONS_ID_TOKEN_REQUEST_URL: "https://example.invalid", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "test",
   };
   return {
-    calls, env, run: (dryRun = false) => publishNpmIdempotent({ npmCli: "pnpm", cwd: root, spawn, env, dryRun }),
+    calls, env, run: (dryRun = false) => publishNpmIdempotent({ npmCli: "pnpm", cwd: root, spawn, env, dryRun, sleep }),
     cleaned: () => !existsSync(archive), published: () => published,
   };
 }
@@ -196,6 +211,36 @@ test("publishes the one verified archive and checks its registry integrity", t =
   assert.deepEqual(fixture.calls, ["pack", "view", "view", "publish", "view"]);
   assert.ok(fixture.published());
   assert.ok(fixture.cleaned());
+});
+
+test("one upload survives a stale package index and a visible version without its checksum", t => {
+  let elapsed = 0;
+  const fixture = publisherFixture(t, {
+    sleep: milliseconds => { elapsed += milliseconds; },
+    afterPublish: integrity => {
+      if (elapsed < 80_000) return missing(SPEC);
+      if (elapsed < 110_000) return { status: 0, stdout: "" };
+      return { status: 0, stdout: JSON.stringify(integrity) };
+    },
+  });
+  assert.equal(fixture.run().registryVerification, "verified");
+  assert.ok(elapsed >= 110_000 && elapsed <= 140_000);
+  assert.equal(fixture.calls.filter(call => call === "publish").length, 1);
+  assert.ok(fixture.cleaned());
+});
+
+test("a late mismatch or an unverified upload fails without republishing", t => {
+  for (const result of ["sha512-different", ""]) {
+    let elapsed = 0;
+    const fixture = publisherFixture(t, {
+      sleep: milliseconds => { elapsed += milliseconds; },
+      afterPublish: () => elapsed < 80_000 ? missing(SPEC) : { status: 0, stdout: result },
+    });
+    assert.throws(() => fixture.run(), result ? /observed sha512-different/ : /observed missing/);
+    assert.equal(elapsed, result ? 90_000 : 600_000);
+    assert.equal(fixture.calls.filter(call => call === "publish").length, 1);
+    assert.ok(fixture.cleaned());
+  }
 });
 
 test("dry run tests the archive without a live write, OIDC or a registry comparison", t => {

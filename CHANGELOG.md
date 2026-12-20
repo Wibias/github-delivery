@@ -4,6 +4,13 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.12.2] - 2026-12-20
+
+### Fixed
+
+- The npm publisher waits for delayed registry checksums in the original release run. It retries only the metadata lookup and stops immediately if a visible checksum differs from the uploaded archive.
+- The release workflow now uses a pinned native pnpm executable and audits its isolated dependencies before publishing.
+
 ## [1.12.1] - 2026-12-20
 
 ### Fixed
