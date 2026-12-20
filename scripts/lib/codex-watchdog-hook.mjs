@@ -13,9 +13,13 @@ const TERMINAL_STOP_DISPOSITION_PATTERNS = [
   /\bnothing (?:else|more) (?:is|was) (?:authori[sz]ed|required|needed)\b/i,
   /\b(?:cannot|can't|can not) (?:run|execute|perform|take|continue|proceed with) (?:the |that |this )?(?:selected next |selected |next )?(?:tool|action|step)\b/i,
   /\b(?:blocked|cannot proceed)\b[^.\n]{0,240}\b(?:unauthori[sz]ed|not authori[sz]ed|prohibited|forbidden|not (?:permitted|allowed))\b/i,
+  /(?:^|[.!?][ \t]+)(?:(?:die|der) )?(?:recherche(?:auftrag)?|auftrag|aufgabe|prüfung|analyse) ist (?:vollständig |damit )?(?:abgeschlossen|erledigt|beendet)(?=[.!](?:\s|$)|$)/imu,
+  /(?:^|[.!?][ \t]+)keine (?:weiteren? )?(?:autorisierten? )?aktion(?:en)? (?:ist |sind )?(?:mehr )?(?:offen|erforderlich|autorisiert)(?=[.!](?:\s|$)|$)/imu,
 ];
-const STRUCTURED_STOP_RECOMMENDATION_HEADING = /(?:^|\n)\s*#{1,6}\s+(?:[A-Z]\.\s*)?Recommendation\s*$/im;
-const STRUCTURED_STOP_RECOMMENDATION_VALUE = /(?:^|\n)\s*`?NEXT_ACTION\s*=\s*[A-Z][A-Z0-9_]*`?\s*$/i;
+const REPORT_HEADING = /^#{1,6}[ \t]+\S/;
+const REPORT_TABLE_DIVIDER = /^(?:\|[ \t]*)?:?-{3,}:?[ \t]*\|[ \t]*:?-{3,}:?/;
+const STRUCTURED_STOP_RECOMMENDATION_HEADING = /^[ \t]*#{1,6}[ \t]+(?:[A-Z]\.[ \t]*)?Recommendation[ \t]*$/im;
+const STRUCTURED_STOP_RECOMMENDATION_VALUE = /(?:^|\n)[ \t]*`?NEXT_ACTION\s*=\s*[A-Z][A-Z0-9_]*`?\s*$/i;
 const EXPLICIT_STOP_ACTION_COMMITMENT = /^\s*(?:(?:let me|i(?:'|’)ll|i will|i need to|i(?:'|’)m going to|i am going to)\s+(?:just\s+|actually\s+)?(?:run|execute|invoke|call|issue|emit|grep|search|read|open|inspect|apply|patch|use|add|wire|edit|write|modify|update|remove|delete|fix|change)\b|(?:now|next|then|finally)[,:.!]?\s+(?:(?:let me|i(?:'|’)ll|i will|i need to|i(?:'|’)m going to|i am going to)\s+)?(?:just\s+|actually\s+)?(?:run|execute|invoke|call|issue|emit|grep|search|read|open|inspect|apply|patch|use|add|wire|edit|write|modify|update|remove|delete|fix|change)\b)/i;
 
 export function classifyCodexTool(toolName, toolInput = {}) {
@@ -37,11 +41,13 @@ function hydrate(state, options) {
     evidenceHardLimit: options.evidenceHardLimit,
     investigationCreditLimit: options.investigationCreditLimit,
   };
-  if (options.generatedCharSoftLimit !== undefined) {
-    watchdogOptions.generatedCharSoftLimit = options.generatedCharSoftLimit;
-  }
-  if (options.generatedCharHardLimit !== undefined) {
-    watchdogOptions.generatedCharHardLimit = options.generatedCharHardLimit;
+  if (options.finalizing) {
+    // Bound the completed answer itself. A prior oversized response must
+    // not put a short terminal reply over budget before it can be checked.
+    const prior = snapshot.generatedCharsSinceProgress;
+    const baseline = Number.isSafeInteger(prior) && prior > 0 ? prior : 0;
+    watchdogOptions.generatedCharSoftLimit = baseline + options.stopFinalizationCharSoftLimit;
+    watchdogOptions.generatedCharHardLimit = baseline + options.stopFinalizationCharHardLimit;
   }
   return createProgressWatchdog(watchdogOptions);
 }
@@ -144,20 +150,62 @@ function hasStructuredStopRecommendation(message) {
   );
 }
 
-function hasStopFinalizationDisposition(message) {
+export function hasStopFinalizationDisposition(message) {
   return hasTerminalStopDisposition(message) || hasStructuredStopRecommendation(message);
+}
+
+function reportLineIdentity(line) {
+  // Wrapping a looping status sentence at different widths does not give
+  // it a second distinct observation.
+  const sentences = line.split(/(?<=[.!?])\s+/);
+  return sentences.every((part) => part === sentences[0]) ? sentences[0] : line;
+}
+
+function hasReportStructure(message) {
+  let structured = false;
+  let gap = false;
+  const body = new Set();
+  for (const raw of message.split("\n")) {
+    const line = raw.trim();
+    if (!line) {
+      gap = body.size > 0;
+      continue;
+    }
+    if (REPORT_HEADING.test(line) || REPORT_TABLE_DIVIDER.test(line)) {
+      structured = true;
+    } else {
+      if (gap) structured = true;
+      if (body.size < 2) body.add(reportLineIdentity(line));
+    }
+    if (structured && body.size >= 2) return true;
+  }
+  return false;
+}
+
+function announcesGermanToolAction(clause) {
+  const text = clause.replace(/^(jetzt|nun|als nächstes) (\p{L}+) ich\b/iu, "ich $2 $1");
+  if (!/^ich /i.test(text)) return false;
+  const [action] = text.split(/ (?:und|aber|sondern) (?=(?:ich|werde|führe|rufe|starte|teste|prüfe|lese|öffne|ändere|installiere) )/iu, 1);
+  if (/\b(?:nicht|nichts|nie(?:mals)?|kein(?:e|en|em|er|es)?|(?:erst|nur) (?:nach|mit|bei)|wenn|falls|sofern)\b/i.test(action)) {
+    return false;
+  }
+  return /^ich (?:führe|rufe|starte|teste|prüfe|lese|öffne|ändere|installiere) (?:jetzt|nun|als nächstes)\b/iu.test(action)
+    || /^ich werde .{0,160}(?<=\s)(?:ausführen|aufrufen|starten|testen|prüfen|lesen|öffnen|ändern|installieren)\b/iu.test(action);
 }
 
 function hasExplicitStopActionCommitment(message) {
   return String(message || "")
     .split(/\r?\n+/)
     .flatMap((line) => line.split(/(?<=[.!?])\s+/))
-    .some((clause) => EXPLICIT_STOP_ACTION_COMMITMENT.test(clause));
+    .some((clause) => {
+      const text = clause.trim().replace(/^(?:[-+*]|\d+[.)])\s+/, "");
+      return EXPLICIT_STOP_ACTION_COMMITMENT.test(text) || announcesGermanToolAction(text);
+    });
 }
 
 function stopDecision(watchdog, input, recoveryAttempts, maxRecoveryAttempts) {
   const message = input.last_assistant_message || "";
-  const decision = watchdog.observeAssistantDelta(message);
+  const decision = watchdog.observeAssistantDelta(message, { final: true });
   if (decision.reason === "tool_protocol_emission_stall") {
     return {
       output: {
@@ -170,42 +218,13 @@ function stopDecision(watchdog, input, recoveryAttempts, maxRecoveryAttempts) {
   }
 
   const announcedToolAction = hasExplicitStopActionCommitment(message);
-  const finalizationDisposition = hasStopFinalizationDisposition(message);
-  const isSubagentStop = input.hook_event_name === "SubagentStop";
-  // A SubagentStop final answer is the subagent's completed deliverable.
-  // There is by definition no already-selected tool/action boundary left
-  // to invoke after it, so the narration-recovery loop cannot resolve
-  // itself: a text-only blocker report never reaches PreToolUse and the
-  // attempt counter keeps climbing (the 1/3, 2/3, 3/3 loop). Length
-  // alone must therefore not start recovery for SubagentStop. Recovery
-  // is only warranted when the final message itself announces a
-  // concrete tool action (a genuine emission stall), which the
-  // announcedToolAction / interrupt checks below still catch. Once such
-  // a recovery is active, plain narration continuations keep counting
-  // toward the bounded contract instead of resetting it.
-  const lengthOnlyInterrupt = decision.reason === "no_progress_generation_budget_exhausted";
-  if (
-    isSubagentStop
-    && lengthOnlyInterrupt
+  const subagentLengthOnly = input.hook_event_name === "SubagentStop"
     && recoveryAttempts === 0
-    && !announcedToolAction
-    && !hasExplicitStopActionCommitment(message)
-  ) {
-    return { output: null, recoveryAttempts: 0 };
-  }
+    && decision.reason === "no_progress_generation_budget_exhausted";
   if (
-    finalizationDisposition
-    && decision.action !== "interrupt"
-    && !announcedToolAction
-  ) {
-    return { output: null, recoveryAttempts: 0 };
-  }
-
-  const recoveryActive = recoveryAttempts > 0;
-  if (
-    decision.action !== "interrupt"
-    && !recoveryActive
-    && !announcedToolAction
+    !announcedToolAction
+    && (decision.action !== "interrupt" || subagentLengthOnly)
+    && (recoveryAttempts === 0 || hasStopFinalizationDisposition(message))
   ) {
     return { output: null, recoveryAttempts: 0 };
   }
@@ -240,10 +259,14 @@ export function evaluateCodexHook(input, state = {}, options = {}) {
     options.stopFinalizationCharSoftLimit ?? DEFAULT_STOP_FINALIZATION_CHAR_SOFT_LIMIT;
   const stopFinalizationCharHardLimit =
     options.stopFinalizationCharHardLimit ?? DEFAULT_STOP_FINALIZATION_CHAR_HARD_LIMIT;
-  const stopFinalizationCandidate = (
-    event === "Stop"
-    && message.length <= stopFinalizationCharHardLimit
-    && hasStopFinalizationDisposition(message)
+  let narrationRecoveryAttempts = hydrateNarrationRecoveryAttempts(state);
+  // Report structure selects the final-answer budget only. It cannot resolve
+  // a pending action or skip the watchdog's intent and protocol checks.
+  const finalizing = (
+    (event === "Stop" || (event === "SubagentStop" && narrationRecoveryAttempts > 0))
+    && message.length <= Math.max(DEFAULT_STOP_FINALIZATION_CHAR_HARD_LIMIT, stopFinalizationCharHardLimit)
+    && (hasStopFinalizationDisposition(message)
+      || (narrationRecoveryAttempts === 0 && hasReportStructure(message)))
   );
   const config = {
     now: options.now ?? Date.now(),
@@ -254,12 +277,9 @@ export function evaluateCodexHook(input, state = {}, options = {}) {
     investigationCreditLimit: options.investigationCreditLimit,
     maxNarrationRecoveryAttempts:
       options.maxNarrationRecoveryAttempts ?? DEFAULT_MAX_NARRATION_RECOVERY_ATTEMPTS,
-    generatedCharSoftLimit: stopFinalizationCandidate
-      ? stopFinalizationCharSoftLimit
-      : undefined,
-    generatedCharHardLimit: stopFinalizationCandidate
-      ? stopFinalizationCharHardLimit
-      : undefined,
+    finalizing,
+    stopFinalizationCharSoftLimit,
+    stopFinalizationCharHardLimit,
   };
   if (
     !Number.isInteger(config.maxNarrationRecoveryAttempts)
@@ -270,7 +290,6 @@ export function evaluateCodexHook(input, state = {}, options = {}) {
 
   const watchdog = hydrate(state, config);
   const evidenceRegistry = hydrateEvidence(state);
-  let narrationRecoveryAttempts = hydrateNarrationRecoveryAttempts(state);
   let localPrWorkflowLocked = hydrateLocalPrWorkflowLocked(state);
   let output = null;
 
@@ -380,8 +399,9 @@ export function evaluateCodexHook(input, state = {}, options = {}) {
     narrationRecoveryAttempts = stop.recoveryAttempts;
   }
 
-  return {
-    output,
-    state: stateOf(watchdog, evidenceRegistry, narrationRecoveryAttempts, localPrWorkflowLocked),
-  };
+  const nextState = stateOf(watchdog, evidenceRegistry, narrationRecoveryAttempts, localPrWorkflowLocked);
+  // Another hook can continue this turn. Accepted answers are not pending
+  // narration and must not consume the next reply's character budget.
+  if (finalizing && output === null) nextState.watchdog.generatedCharsSinceProgress = 0;
+  return { output, state: nextState };
 }

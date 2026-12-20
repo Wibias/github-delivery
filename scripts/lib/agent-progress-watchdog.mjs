@@ -315,7 +315,7 @@ export function createProgressWatchdog(options = {}) {
     return { action: "allow" };
   }
 
-  function observeAssistantDelta(delta) {
+  function observeAssistantDelta(delta, { final = false } = {}) {
     if (typeof delta !== "string" || delta.length === 0) return { action: "allow" };
     generatedCharsSinceProgress += delta.length;
 
@@ -342,7 +342,9 @@ export function createProgressWatchdog(options = {}) {
     const charBudget = generatedBudgetDecision();
     if (charBudget.action === "interrupt") return charBudget;
 
-    pendingNarration += delta;
+    // At Stop the last clause is complete even without punctuation. The
+    // boundary belongs to the parser only and must not consume the budget.
+    pendingNarration += final ? delta + "\n" : delta;
     const hasTerminator = /[\n.!?]/.test(pendingNarration);
     if (!hasTerminator) {
       if (pendingNarration.length > 4_000) pendingNarration = pendingNarration.slice(-4_000);
