@@ -72,6 +72,12 @@ export function buildCreatePrPublicationPlan(input = {}, { verifyAfterPush = fal
   const branch = requiredText(input.branch, "branch");
   const base = requiredText(input.base, "base");
   const sha = exactSha(input.newTip, "new_tip");
+  const fork = input.forkRepo;
+  if (fork !== undefined && (!/^[\w-]+\/[\w.-]+$/.test(fork) ||
+      fork.toLowerCase() === repo.toLowerCase() || input.expectedRemoteTip !== "absent")) {
+    throw new Error("fork_publication_requires_new_branch");
+  }
+  const source = fork ? { forkRepo: fork, reviewedBase: exactSha(input.reviewedBase, "reviewed_base") } : {};
   const requests = [
     {
       schemaVersion: 1,
@@ -80,6 +86,8 @@ export function buildCreatePrPublicationPlan(input = {}, { verifyAfterPush = fal
       repo: input.repo,
       remote: input.remote,
       branch: input.branch,
+      ...source,
+      ...(fork ? { base } : {}),
       expectedRemoteTip: input.expectedRemoteTip,
       originalLocalTip: input.originalLocalTip,
       newTip: input.newTip,
@@ -91,12 +99,14 @@ export function buildCreatePrPublicationPlan(input = {}, { verifyAfterPush = fal
       mutationMode: "maintainer",
       repo: input.repo,
       base,
-      head: branch,
+      head: fork ? `${fork.split("/")[0]}:${branch}` : branch,
+      ...source,
+      ...(fork ? { headRepo: fork } : {}),
       title: input.title,
       body: input.body,
       idempotencyKey: input.idempotencyKey,
       draft: true,
-      ...(verifyAfterPush ? { publishedHead: { repo, remote, branch, base, sha } } : {}),
+      ...(verifyAfterPush || fork ? { publishedHead: { repo, remote, branch, base, sha } } : {}),
     },
   ];
 

@@ -4,6 +4,13 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-20
+
+### Added
+
+- Contributors without upstream write access can now open a draft PR from a new branch in their own direct fork. GitHub Delivery verifies the fork owner, parent, push permission, remote URLs and reviewed upstream commit before pushing and again before opening the draft.
+- If a same-repository push failed before anything was published, you can switch the plan to your fork without repeating the review. The commit, branch, target and PR text must stay unchanged.
+
 ## [1.12.2] - 2026-12-20
 
 ### Fixed
