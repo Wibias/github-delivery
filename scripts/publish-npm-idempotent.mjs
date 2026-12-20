@@ -16,12 +16,14 @@ export const DEFAULT_PUBLISH_VERIFY_DELAYS_MS = Object.freeze([
   4_000,
   8_000,
   15_000,
-  30_000,
+  ...Array(9).fill(30_000),
+  ...Array(5).fill(60_000),
 ]);
 
 const SLEEP_SIGNAL = new Int32Array(new SharedArrayBuffer(4));
 
 function sleepSync(milliseconds) {
+  console.error(`npm registry integrity pending, checking again in ${milliseconds / 1_000}s`);
   Atomics.wait(SLEEP_SIGNAL, 0, 0, milliseconds);
 }
 
@@ -123,8 +125,10 @@ function packArchive(npmCli, pkg, cwd, directory, spawn) {
   return { archive, integrity };
 }
 
-export function publishedPackageIntegrity(npmCli, spec, spawn) {
+export function publishedPackageIntegrity(npmCli, spec, spawn, { allowPending = false } = {}) {
   const output = run(npmCli, ["view", spec, "dist.integrity", "--json", "--registry=" + registry], { spawn });
+  // pnpm can return success with an empty field. This must never authorize an upload.
+  if (allowPending && output === "") return null;
   return parseIntegrity(output, "npm_published_integrity_invalid");
 }
 
@@ -139,18 +143,13 @@ export function verifyPublishedPackageIntegrity({
   expectedIntegrity,
   delaysMs = DEFAULT_PUBLISH_VERIFY_DELAYS_MS,
   sleep = sleepSync,
+  spawn,
   lookup = publishedPackageIntegrity,
   allowMissingAfterRetries = false,
 }) {
-  let observedIntegrity = lookup(npmCli, spec);
-  if (observedIntegrity === expectedIntegrity) return observedIntegrity;
-  if (observedIntegrity) {
-    throw publishVerificationError(spec, expectedIntegrity, observedIntegrity);
-  }
-
-  for (const delayMs of delaysMs) {
-    sleep(delayMs);
-    observedIntegrity = lookup(npmCli, spec);
+  for (const delayMs of [0, ...delaysMs]) {
+    if (delayMs) sleep(delayMs);
+    const observedIntegrity = lookup(npmCli, spec, spawn, { allowPending: true });
     if (observedIntegrity === expectedIntegrity) return observedIntegrity;
     if (observedIntegrity) {
       throw publishVerificationError(spec, expectedIntegrity, observedIntegrity);
@@ -162,7 +161,7 @@ export function verifyPublishedPackageIntegrity({
 }
 
 export function publishNpmIdempotent({
-  npmCli, cwd = process.cwd(), spawn = boundedSpawnSync, env = process.env, dryRun = false,
+  npmCli, cwd = process.cwd(), spawn = boundedSpawnSync, env = process.env, dryRun = false, sleep,
 }) {
   const pkg = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
   const { name, version } = pkg;
@@ -185,8 +184,7 @@ export function publishNpmIdempotent({
       return { spec, status: "dry_run", integrity };
     }
 
-    const lookup = (cli, target) => publishedPackageIntegrity(cli, target, spawn);
-    const verification = { npmCli, spec, expectedIntegrity: integrity, lookup };
+    const verification = { npmCli, spec, expectedIntegrity: integrity, spawn, sleep };
     const existingIntegrity = publishedPackageIntegrity(npmCli, spec, spawn);
     if (existingIntegrity) {
       if (existingIntegrity !== integrity) throw new Error("npm_existing_version_integrity_mismatch:" + spec);
