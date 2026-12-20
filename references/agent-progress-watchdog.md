@@ -76,7 +76,7 @@ Policy reduces ordinary waste but cannot forcibly stop a pathological assistant 
 
 ### Codex lifecycle hooks
 
-`scripts/codex-watchdog-hook.mjs` handles `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStop`, and `SessionEnd`.
+`scripts/codex-watchdog-hook.mjs` handles `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStop`, and `SessionEnd`.
 
 This layer can:
 
@@ -87,16 +87,18 @@ This layer can:
 - derive semantic evidence identities for supported shell/GitHub Delivery helper reads and block a later read when authoritative evidence already covers the requested dimensions in the same state generation;
 - classify Windows/PowerShell forms such as `git -C`, `Get-ChildItem`, compound/grouped commands, GitHub CLI reads/writes, and owned GitHub Delivery helpers conservatively;
 - reject an oversized `Agent`/subagent tool input and require a focused source-referenced brief;
-- detect a completed no-progress assistant or subagent message and keep a bounded corrective continuation active until a real `PreToolUse` boundary is reached;
+- detect a stalled assistant or subagent message and keep recovery active until a real `PreToolUse` boundary or an explicit terminal reply;
 - allow up to three corrective continuations by default while one stall still has not reached a real tool/action boundary, then fail closed;
-- if the first stopped assistant message is at least 8,000 characters, allow the selected recovery tool to run and then return `continue: false` from `PostToolUse` before another model response can start;
+- if a message of at least 8,000 characters starts recovery, allow the selected recovery tool to run and then return `continue: false` from `PostToolUse` before another model response can start;
 - quarantine the same model for the task after that severe recovered-tool stop, requiring a model change or a new task before resuming;
 - retain per-turn recovery probation for smaller recovered stalls, so a second fresh narration stall in that same turn hard-stops instead of receiving a new 1/3 recovery cycle;
 - quarantine the same model for the task after that second post-recovery stall, requiring a model change or a new task before resuming;
 - hard-stop malformed tool-protocol emission stalls immediately rather than spending the narration-recovery budget on them;
 - delete all hashed turn/agent state for a session at `SessionEnd`.
 
-The narration-recovery obligation persists across short follow-up messages that would not independently cross the repeated-intent detector threshold. Reaching `PreToolUse` clears the active recovery obligation and the pending "tool never emitted" signal even when evidence-economy policy then blocks the selected tool as a duplicate or otherwise disallowed read.
+On a fresh `Stop`, the hook gives a report the completed-answer budget when it contains at least two distinct lines of content and a heading, paragraph break, or Markdown table divider. An explicit terminal reply or a structured recommendation also qualifies. The watchdog applies its 40,000-character warning and 64,000-character interrupt thresholds to that answer. It still checks for pending tool commitments, repeated intent, and malformed tool output. Accepted reports leave the next reply's character budget intact even if another hook continues the turn. On `SubagentStop`, length alone cannot start recovery.
+
+Once recovery starts, report formatting alone cannot end it. An explicit completion or authorization blocker such as “Keine weitere autorisierte Aktion offen.” can end recovery when the response announces no new tool action and passes the stall checks. The hook clears the pending recovery and its stop-after-tool flag. Ordinary follow-up narration still counts toward the retry limit. Reaching `PreToolUse` clears the active recovery obligation and the pending "tool never emitted" signal even when evidence-economy policy then blocks the selected tool as a duplicate or otherwise disallowed read.
 
 For a severe hook-mode stall, defined by a completed stopped assistant message of at least 8,000 characters, the recovery is terminal for that model in the current task. GitHub Delivery still allows the already-selected recovery tool to execute so useful work is not discarded. Its following `PostToolUse` result then stops execution before the model can generate another assistant response and persists task-level quarantine. This cannot refund the tokens already generated in the first bad response, but it prevents the exact pattern where the same unstable model immediately produces a second large loop after a successful recovery tool call.
 

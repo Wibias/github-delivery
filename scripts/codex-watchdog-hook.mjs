@@ -179,7 +179,14 @@ function applyNarrationRecoveryProbation(input, priorState, result) {
     ) {
       stopAfterRecoveredTool = true;
     }
-    if (startedFreshRecovery || priorAttempts > 0) probation = true;
+    // An accepted terminal reply resolves the pending action without a
+    // recovered tool. Another hook may still continue the same turn.
+    if (priorAttempts > 0 && currentAttempts === 0 && result.output === null) {
+      probation = false;
+      stopAfterRecoveredTool = false;
+    } else if (startedFreshRecovery || priorAttempts > 0) {
+      probation = true;
+    }
   }
 
   return {

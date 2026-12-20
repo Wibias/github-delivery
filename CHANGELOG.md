@@ -4,6 +4,10 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- The Codex Stop hook now gives structured reports the completed-answer budget. A long research answer can finish without triggering three retries and blocking the next prompt. German completion and authorization replies can also end a pending retry when no new tool action is announced.
+
 ## [1.12.0] - 2026-12-19
 
 ### Added
