@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { evaluateCodexHook } from "./lib/codex-watchdog-hook.mjs";
+import { evaluateCodexHook, hasStopFinalizationDisposition } from "./lib/codex-watchdog-hook.mjs";
 import {
   removeWatchdogSessionState,
   watchdogStatePath,
@@ -181,7 +181,8 @@ function applyNarrationRecoveryProbation(input, priorState, result) {
     }
     // An accepted terminal reply resolves the pending action without a
     // recovered tool. Another hook may still continue the same turn.
-    if (priorAttempts > 0 && currentAttempts === 0 && result.output === null) {
+    const resolvedAfterDeniedTool = stopAfterRecoveredTool && hasStopFinalizationDisposition(input.last_assistant_message);
+    if (currentAttempts === 0 && result.output === null && (priorAttempts > 0 || resolvedAfterDeniedTool)) {
       probation = false;
       stopAfterRecoveredTool = false;
     } else if (startedFreshRecovery || priorAttempts > 0) {

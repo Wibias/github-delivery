@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { runCodexWatchdogHook } from "../../scripts/codex-watchdog-hook.mjs";
+import { createProgressWatchdog } from "../../scripts/lib/agent-progress-watchdog.mjs";
 import { evaluateCodexHook } from "../../scripts/lib/codex-watchdog-hook.mjs";
 
 function beginNarrationRecovery() {
@@ -83,11 +84,13 @@ for (const terminal of [
 }
 
 test("a long multi-paragraph answer needs no special heading or English sign-off", () => {
-  const result = evaluateCodexHook({
-    hook_event_name: "Stop",
-    last_assistant_message: `Résumé des observations.\r\n\r\n${"Les résultats sont disponibles. ".repeat(600)}`,
-  });
-  assert.equal(result.output, null);
+  for (const gap of ["\r\n\r\n", "\n\n\n", "\r\n \r\n\t\r\n"]) {
+    const result = evaluateCodexHook({
+      hook_event_name: "Stop",
+      last_assistant_message: "Résumé des observations." + gap + "Les résultats sont disponibles. ".repeat(600),
+    });
+    assert.equal(result.output, null);
+  }
 });
 
 test("a standalone table is a report even without surrounding prose", () => {
@@ -103,6 +106,8 @@ test("German negation and conditions do not announce a tool call", () => {
   for (const statement of [
     "Ich werde nichts installieren.",
     "Ich werde die Tests nicht ausführen.",
+    "Ich werde die Tests niemals ausführen.",
+    "Ich werde die Tests nur nach deiner Freigabe ausführen.",
     "Ich führe jetzt keine Änderungen aus.",
     "Ich werde erst nach Freigabe die Tests ausführen.",
     "Ich werde die Tests ausführen, wenn die Freigabe vorliegt.",
@@ -121,6 +126,8 @@ test("a German completion with a new tool commitment stays in recovery", () => {
     "Jetzt führe ich die Tests aus.",
     "Ich werde jetzt die Datei ändern.",
     "Ich werde jetzt erst die Tests ausführen.",
+    "Ich werde jetzt die Datei README.md ändern.",
+    "Ich führe jetzt die Tests aus und ändere nichts.",
   ]) {
     const result = evaluateCodexHook({
       hook_event_name: "Stop",
@@ -152,9 +159,25 @@ test("a heading over a repeating progress message keeps the active-work budget",
   assert.match(result.output?.reason ?? "", /recovery 1\/3/i);
 });
 
+test("reflowing the same status sentence does not turn it into a report", () => {
+  const status = "Reading the reference now. ";
+  const result = evaluateCodexHook({
+    hook_event_name: "Stop",
+    last_assistant_message: "# Progress\n" + status.repeat(250) + "\n" + status.repeat(400),
+  });
+  assert.match(result.output?.reason ?? "", /recovery 1\/3/i);
+});
+
 test("a structured report still detects a pending action or malformed tool protocol", () => {
   const report = `# Ergebnisse\n${"Ein Befund. ".repeat(1_200)}\n`;
-  for (const action of ["I will run the tests now.", "Ich werde jetzt die Tests ausführen."]) {
+  for (const action of [
+    "I will run the tests now.",
+    "Ich werde jetzt die Tests ausführen.",
+    "- I will run the tests now.",
+    "- Ich führe jetzt die Tests aus.",
+    "1. Ich führe jetzt die Tests aus.",
+    "I will check the file\nI will check the file\nI will check the file",
+  ]) {
     const result = evaluateCodexHook({
       hook_event_name: "Stop", last_assistant_message: report + action,
     });
@@ -166,13 +189,74 @@ test("a structured report still detects a pending action or malformed tool proto
   assert.equal(malformed.output.stopReason, "tool_protocol_emission_stall");
 });
 
-test("report formatting alone cannot cancel a pending tool action", () => {
+test("only the final delta closes an unterminated clause and it does not add a character", () => {
+  const message = "I will check the file\nI will check the file\nI will check the file";
+  const stream = createProgressWatchdog();
+  assert.equal(stream.observeAssistantDelta(message).action, "allow");
+  assert.equal(stream.observeAssistantDelta("\n").reason, "no_progress_stall");
+
+  const final = createProgressWatchdog();
+  assert.equal(final.observeAssistantDelta(message, { final: true }).reason, "no_progress_stall");
+  assert.equal(final.snapshot().generatedCharsSinceProgress, message.length);
+});
+
+test("a heading qualifies a report on a fresh Stop but cannot cancel a pending tool action", () => {
   const first = beginNarrationRecovery();
-  const result = evaluateCodexHook({
+  const input = {
     hook_event_name: "Stop",
-    last_assistant_message: "# Progress\n\nReading the reference now.",
+    last_assistant_message: "# Measurements\nFirst result.\n" + "Second result. ".repeat(1_000),
+  };
+  assert.equal(evaluateCodexHook(input).output, null);
+  assert.match(evaluateCodexHook(input, first.state).output?.reason ?? "", /recovery 2\/3/i);
+
+  const short = { ...input, last_assistant_message: "# Progress\nReading the reference now.\nOne file remains." };
+  assert.match(evaluateCodexHook(short, first.state).output?.reason ?? "", /recovery 2\/3/i);
+});
+
+test("the completed answer hard limit also holds below the ordinary generation limit", () => {
+  const options = { stopFinalizationCharSoftLimit: 500, stopFinalizationCharHardLimit: 1_000 };
+  for (const length of [999, 1_000, 1_001, 11_999]) {
+    const result = evaluateCodexHook({
+      hook_event_name: "Stop",
+      last_assistant_message: "# Summary\nOne.\nTwo.".padEnd(length, "x"),
+    }, {}, options);
+    assert.equal(result.output?.decision, length < 1_000 ? undefined : "block", String(length));
+  }
+});
+
+test("a terminal SubagentStop can resolve a long action announcement", () => {
+  const hook_event_name = "SubagentStop";
+  const first = evaluateCodexHook({
+    hook_event_name, last_assistant_message: "Ich führe jetzt die Tests aus. " + "x".repeat(15_000),
+  });
+  assert.match(first.output?.reason ?? "", /recovery 1\/3/i);
+  const final = evaluateCodexHook({
+    hook_event_name, last_assistant_message: "Keine weitere autorisierte Aktion offen.",
   }, first.state);
-  assert.match(result.output?.reason ?? "", /recovery 2\/3/i);
+  assert.equal(final.output, null);
+  assert.equal(final.state.narrationRecoveryAttempts, 0);
+});
+
+test("a terminal reply after a denied recovery read leaves the next tool usable", () => {
+  const options = { stateRoot: tempFixture("gd-denied-recovery-") };
+  const session = { session_id: "denied", turn_id: "same", model: "same-model" };
+  const hook = (event) => runCodexWatchdogHook({ ...session, ...event }, options);
+  const read = {
+    hook_event_name: "PreToolUse", tool_name: "mcp__github__fetch_file",
+    tool_input: { repo: "o/r", path: "README.md", ref: "abc" },
+  };
+  assert.equal(hook(read).output, null);
+  assert.equal(hook({ ...read, hook_event_name: "PostToolUse", tool_response: { ok: true } }).output, null);
+  const first = hook({ hook_event_name: "Stop", last_assistant_message: "Let me read the reference.\n".repeat(500) });
+  assert.equal(first.state.stopAfterRecoveredTool, true);
+  assert.equal(hook(read).output.decision, "block");
+  const final = hook({ hook_event_name: "Stop", last_assistant_message: "Keine weitere autorisierte Aktion offen." });
+  assert.equal(final.output, null);
+  assert.equal(final.state.stopAfterRecoveredTool, false);
+  const other = { ...read, tool_input: { ...read.tool_input, path: "other.md" } };
+  assert.equal(hook(other).output, null);
+  assert.equal(hook({ ...other, hook_event_name: "PostToolUse", tool_response: { ok: true } }).output, null);
+  assert.equal(hook({ hook_event_name: "UserPromptSubmit", turn_id: "next", prompt: "Next." }).output, null);
 });
 
 test("Stop allows a completed final report even when it exceeds the streaming generation budget", () => {

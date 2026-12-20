@@ -16,7 +16,6 @@ const TERMINAL_STOP_DISPOSITION_PATTERNS = [
   /(?:^|[.!?][ \t]+)(?:(?:die|der) )?(?:recherche(?:auftrag)?|auftrag|aufgabe|prüfung|analyse) ist (?:vollständig |damit )?(?:abgeschlossen|erledigt|beendet)(?=[.!](?:\s|$)|$)/imu,
   /(?:^|[.!?][ \t]+)keine (?:weiteren? )?(?:autorisierten? )?aktion(?:en)? (?:ist |sind )?(?:mehr )?(?:offen|erforderlich|autorisiert)(?=[.!](?:\s|$)|$)/imu,
 ];
-const REPORT_PARAGRAPH_BREAK = /\S[ \t]*\r?\n[ \t]*\r?\n[ \t]*\S/;
 const REPORT_HEADING = /^#{1,6}[ \t]+\S/;
 const REPORT_TABLE_DIVIDER = /^(?:\|[ \t]*)?:?-{3,}:?[ \t]*\|[ \t]*:?-{3,}:?/;
 const STRUCTURED_STOP_RECOMMENDATION_HEADING = /^[ \t]*#{1,6}[ \t]+(?:[A-Z]\.[ \t]*)?Recommendation[ \t]*$/im;
@@ -151,43 +150,62 @@ function hasStructuredStopRecommendation(message) {
   );
 }
 
-function hasStopFinalizationDisposition(message) {
+export function hasStopFinalizationDisposition(message) {
   return hasTerminalStopDisposition(message) || hasStructuredStopRecommendation(message);
 }
 
+function reportLineIdentity(line) {
+  // Wrapping a looping status sentence at different widths does not give
+  // it a second distinct observation.
+  const sentences = line.split(/(?<=[.!?])\s+/);
+  return sentences.every((part) => part === sentences[0]) ? sentences[0] : line;
+}
+
 function hasReportStructure(message) {
-  // A heading over one looping status line is still narration.
-  let structured = REPORT_PARAGRAPH_BREAK.test(message);
+  let structured = false;
+  let gap = false;
   const body = new Set();
   for (const raw of message.split("\n")) {
     const line = raw.trim();
-    if (!line) continue;
-    if (REPORT_HEADING.test(line) || REPORT_TABLE_DIVIDER.test(line)) structured = true;
-    else body.add(line);
+    if (!line) {
+      gap = body.size > 0;
+      continue;
+    }
+    if (REPORT_HEADING.test(line) || REPORT_TABLE_DIVIDER.test(line)) {
+      structured = true;
+    } else {
+      if (gap) structured = true;
+      if (body.size < 2) body.add(reportLineIdentity(line));
+    }
     if (structured && body.size >= 2) return true;
   }
   return false;
 }
 
 function announcesGermanToolAction(clause) {
-  const text = clause.trim().replace(/^(jetzt|nun|als nächstes) (\p{L}+) ich\b/iu, "ich $2 $1");
-  if (!/^ich /i.test(text) || /\b(?:nicht|nichts|kein(?:e|en|em|er|es)?|erst nach|wenn|falls|sofern)\b/i.test(text)) {
+  const text = clause.replace(/^(jetzt|nun|als nächstes) (\p{L}+) ich\b/iu, "ich $2 $1");
+  if (!/^ich /i.test(text)) return false;
+  const [action] = text.split(/\s+(?:und|aber|sondern)\s+(?=(?:ich |führe |rufe |starte |teste |prüfe |lese |öffne |ändere |installiere ))/iu, 1);
+  if (/\b(?:nicht|nichts|nie(?:mals)?|kein(?:e|en|em|er|es)?|(?:erst|nur) (?:nach|mit|bei)|wenn|falls|sofern)\b/i.test(action)) {
     return false;
   }
-  return /^ich (?:führe|rufe|starte|teste|prüfe|lese|öffne|ändere|installiere) (?:jetzt|nun|als nächstes)\b/iu.test(text)
-    || /^ich werde [^.!?\n]{0,160}(?<=\s)(?:ausführen|aufrufen|starten|testen|prüfen|lesen|öffnen|ändern|installieren)\b/iu.test(text);
+  return /^ich (?:führe|rufe|starte|teste|prüfe|lese|öffne|ändere|installiere) (?:jetzt|nun|als nächstes)\b/iu.test(action)
+    || /^ich werde .{0,160}(?<=\s)(?:ausführen|aufrufen|starten|testen|prüfen|lesen|öffnen|ändern|installieren)\b/iu.test(action);
 }
 
 function hasExplicitStopActionCommitment(message) {
   return String(message || "")
     .split(/\r?\n+/)
     .flatMap((line) => line.split(/(?<=[.!?])\s+/))
-    .some((clause) => EXPLICIT_STOP_ACTION_COMMITMENT.test(clause) || announcesGermanToolAction(clause));
+    .some((clause) => {
+      const text = clause.trim().replace(/^(?:[-+*]|\d+[.)])\s+/, "");
+      return EXPLICIT_STOP_ACTION_COMMITMENT.test(text) || announcesGermanToolAction(text);
+    });
 }
 
 function stopDecision(watchdog, input, recoveryAttempts, maxRecoveryAttempts) {
   const message = input.last_assistant_message || "";
-  const decision = watchdog.observeAssistantDelta(message);
+  const decision = watchdog.observeAssistantDelta(message, { final: true });
   if (decision.reason === "tool_protocol_emission_stall") {
     return {
       output: {
@@ -245,9 +263,9 @@ export function evaluateCodexHook(input, state = {}, options = {}) {
   // Report structure selects the final-answer budget only. It cannot resolve
   // a pending action or skip the watchdog's intent and protocol checks.
   const finalizing = (
-    event === "Stop"
-    && message.length <= stopFinalizationCharHardLimit
-    && (hasStopFinalizationDisposition(message)
+    (event === "Stop" || (event === "SubagentStop" && narrationRecoveryAttempts > 0))
+    && (message.length >= stopFinalizationCharHardLimit
+      || hasStopFinalizationDisposition(message)
       || (narrationRecoveryAttempts === 0 && hasReportStructure(message)))
   );
   const config = {
