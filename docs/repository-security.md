@@ -100,17 +100,27 @@ That command must use a token with repository admin. Default Actions `GITHUB_TOK
 
 GitHub Releases and npm are separate distribution channels. In **Create Release Tag**, set `publish_npm=false` to publish only the attested GitHub assets (including the updater and Windows authority host). This retains the tagged-source checks, repository tests, checksums, SBOM, attestations and protected `release` environment. It does not install or run the isolated npm publisher. Leave the input at its default `true` for both channels. A matching tag pushed directly also requests both channels. For an existing tag, dispatch **Release** on that tag with the desired input. If npm is requested, its job must succeed for both channels to be complete; a failed npm job does not roll back an already verified GitHub Release.
 
-The isolated `.github/npm-publish` CLI contains bundled dependencies. The outer manifest cannot make an official npm bundle safe by overriding its dependency declarations. Track [glob/minimatch](https://github.com/npm/cli/pull/10405) and [tar](https://github.com/npm/cli/issues/10404). Use the GitHub-only path while the npm publisher fails its audit. Do not retag an existing GitHub Release to pick up a repaired publisher; ship the repaired lock in a new version.
+The isolated publisher uses the native [pnpm CLI](https://pnpm.io/installation) for Linux x64 (glibc) and Windows x64. Both platform packages pin 12.30.1 in `.github/npm-publish`. npm installs the matching binary and checks its registry signature and provenance. The verifier requires the matching executable even though npm uses optional dependencies to select the platform. This removes the bundled npm CLI dependencies from the publishing toolchain. The distributed package has no new dependencies.
 
-The publisher pins npm 12.2.3 and its workflow selects Node.js 22.22.2 or newer in the Node 22 series. Upgrading the CLI does not make the registry audit optional: the official 12.2.3 bundle still reports moderate and high findings. For future publisher updates, check the CLI's Node engine range, pin the exact npm version, regenerate the lock with the official registry, and run in an unprivileged clean checkout:
+For a publisher update, pin both platform packages to the same exact version and regenerate the lock against the public registry. Run these checks from a clean, unprivileged checkout. The Linux smoke workflow runs the same gates on publisher PRs.
 
 ```sh
-npm audit --prefix .github/npm-publish --package-lock-only --include=dev --audit-level=moderate --registry=https://registry.npmjs.org
-npm ci --prefix .github/npm-publish --include=dev --allow-remote=all --ignore-scripts
+npm audit --prefix .github/npm-publish --package-lock-only --include=dev --include=optional --audit-level=moderate --registry=https://registry.npmjs.org
+npm ci --prefix .github/npm-publish --include=dev --include=optional --ignore-scripts --registry=https://registry.npmjs.org
+(cd .github/npm-publish && npm audit signatures --registry=https://registry.npmjs.org)
 node scripts/verify-npm-publish-tree.mjs
-node .github/npm-publish/node_modules/npm/bin/npm-cli.js --version
-node .github/npm-publish/node_modules/npm/bin/npm-cli.js pack --json --ignore-scripts --dry-run
+node scripts/publish-npm-idempotent.mjs --dry-run
 npm run check
 ```
 
-Confirm the packed file list and idempotent publishing contracts. The npm job runs only after successful GitHub publication or verification. It audits the locked toolchain before installing and verifies the installed bundle before running the publisher. Do not treat an unavailable audit endpoint as a pass. Check Dependabot after the real lock update; do not dismiss unresolved advisories. OIDC publication itself remains subject to the existing protected release environment.
+A dry run exercises packing and publication without comparing an existing registry version. Git file modes can produce different archive digests on Windows and Linux. Use a clean Linux checkout with Git file modes for a registry comparison.
+
+The publisher verifies the file list and SHA-512 digest before passing the same archive to [pnpm publish](https://pnpm.io/cli/publish). It accepts a previously published version only when the digest matches. A registry lookup failure, audit outage, failed signature check or unverified upload fails the job. Inspect Dependabot after changing the lock. Never hide an advisory with a manifest override or dismiss an unresolved finding.
+
+### Recover npm publication for the current stable release
+
+If the original tag contains a blocked publisher, merge a reviewed repair on the default branch while the package version still matches the latest stable GitHub Release. Run **Create Release Tag** on that branch with both `publish_npm` and `npm_recovery` enabled. This creates a protected `vX.Y.Z-npm.1` tag for the publisher. The original tag stays in place. Recovery skips both the Windows asset build and GitHub Release publication.
+
+Before approving the protected `release` environment, verify that **Release** runs on the helper tag and that the validation log identifies the original tag and commit. Validation checks both commits against the default branch, rebuilds the original release, compares its five reproducible assets with GitHub and verifies the ZIP attestation. The npm job checks out that exact original commit separately from the publisher. It uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) via OIDC. The publishing workflow identity belongs to the helper tag. The package source belongs to the original tag.
+
+If verification is interrupted, check the exact registry version and digest first. Retry **Release** on the same helper tag with `publish_npm` enabled. Never move a tag, overwrite a version or create a second GitHub Release for recovery.

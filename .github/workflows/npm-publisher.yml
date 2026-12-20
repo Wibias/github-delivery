@@ -1,0 +1,48 @@
+name: npm publisher
+
+on:
+  pull_request:
+    paths:
+      - ".github/npm-publish/**"
+      - ".github/workflows/npm-publisher.yml"
+      - ".github/workflows/create-release-tag.yml"
+      - ".github/workflows/release.yml"
+      - "scripts/publish-npm-idempotent.mjs"
+      - "scripts/resolve-npm-recovery.mjs"
+      - "scripts/verify-npm-publish-tree.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Audit and dry-run npm publisher
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '^22.22.2'
+          package-manager-cache: false
+
+      - name: Audit locked publishing dependencies
+        run: npm audit --prefix .github/npm-publish --package-lock-only --include=dev --include=optional --audit-level=moderate --registry=https://registry.npmjs.org
+
+      - name: Install pinned publisher
+        run: npm ci --prefix .github/npm-publish --include=dev --include=optional --ignore-scripts --registry=https://registry.npmjs.org
+
+      - name: Verify publisher signatures and attestations
+        working-directory: .github/npm-publish
+        run: npm audit signatures --registry=https://registry.npmjs.org
+
+      - name: Verify installed publishing dependency versions
+        run: node scripts/verify-npm-publish-tree.mjs
+
+      - name: Test publishing without credentials
+        run: node scripts/publish-npm-idempotent.mjs --dry-run
