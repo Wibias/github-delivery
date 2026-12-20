@@ -9,6 +9,7 @@ All notable changes to `github-delivery` are documented here.
 ### Fixed
 
 - The Codex Stop hook now gives structured reports the completed-answer budget. A long research answer can finish without triggering three retries and blocking the next prompt. German completion and authorization replies can also end a pending retry when no new tool action is announced.
+- The merge driver now honors the configured review authority mode. In `off` mode it accepts an eligible unsigned broker verdict and reports it as untrusted. Protected modes still require a valid signature. A changed verdict or an invalid signature on the latest completed review stops the merge.
 
 ## [1.12.0] - 2026-12-19
 

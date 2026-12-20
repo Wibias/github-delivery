@@ -1,15 +1,45 @@
+import { createHash } from "node:crypto";
 import {
   extractTldrBullets,
   findCompletedVerdictsForHead,
 } from "./verdict-publication.mjs";
 import { authorityVerifierConfiguration } from "./mutation-execution-context.mjs";
+import { parseFullReviewMarker } from "./review-verdict-marker.mjs";
 import { verifyReviewVerdictProvenance } from "./review-verdict-provenance.mjs";
+import { verdictAuthorityPolicy } from "./verdict-authority-policy.mjs";
 
 const REQUIRED_AXES = ["bugs", "security", "spec/standards"];
 const INCOMPLETE_VALUE_RE = /\b(?:pending|unknown|not\s+run|not\s+reviewed|missing|incomplete|blocked)\b/i;
 
 function commentLogin(comment = {}) {
   return String(comment?.user?.login || comment?.author?.login || "").toLowerCase();
+}
+
+function reviewAuthority(entry, { policy, authorityVerifier, env, readFile, repo, pr, head, bullets }) {
+  const { body, id } = entry.comment;
+  // An ordinary broker publication carries no signature. An explicit verifier
+  // or a signed review still requires verification even if the user opted out.
+  if (!policy.enforceProvenance && authorityVerifier === undefined && !/github-delivery:review-authority/i.test(body)) {
+    const marker = parseFullReviewMarker(body);
+    const number = bullets.pr?.match(/^`?#(\d+)\b/)?.[1];
+    if (!id || marker?.runId !== entry.runId || marker?.head !== head || Number(number) !== pr
+      || !/\r?\n\r?\n<!-- github-delivery:idempotency [0-9a-f]{64} -->\s*$/i.test(body)) {
+      throw new Error("merge_review_publication_invalid");
+    }
+    return null;
+  }
+
+  const verifier = authorityVerifier === undefined
+    ? authorityVerifierConfiguration({ env, readFile })
+    : authorityVerifier;
+  if (!verifier) throw new Error("merge_review_authority_verifier_missing");
+  const provenance = verifyReviewVerdictProvenance({
+    comment: entry.comment, repo, pr, head, authorityVerifier: verifier,
+  });
+  if (!provenance.valid) {
+    throw new Error(`merge_review_authority_missing:${provenance.reason || "unverified_verdict"}`);
+  }
+  return provenance.authority;
 }
 
 export function mergeReviewEvidenceForSnapshot(
@@ -28,17 +58,6 @@ export function mergeReviewEvidenceForSnapshot(
   const comments = snapshot?.evidence?.feedback?.issueComments;
   if (!Array.isArray(comments)) throw new Error("merge_review_comments_missing");
 
-  const verifier =
-    authorityVerifier === undefined
-      ? authorityVerifierConfiguration({
-          env,
-          ...(readFile ? { readFile } : {}),
-        })
-      : authorityVerifier;
-  if (!verifier) {
-    throw new Error("merge_review_authority_verifier_missing");
-  }
-
   const completed = findCompletedVerdictsForHead({ comments, head }).filter(
     (entry) => commentLogin(entry.comment) === viewer,
   );
@@ -46,26 +65,8 @@ export function mergeReviewEvidenceForSnapshot(
     throw new Error("merge_review_evidence_missing: no completed same-head github-delivery verdict from the authenticated actor");
   }
 
-  const trusted = [];
-  const rejected = [];
-  for (const entry of completed) {
-    const provenance = verifyReviewVerdictProvenance({
-      comment: entry.comment,
-      repo,
-      pr,
-      head,
-      authorityVerifier: verifier,
-    });
-    if (provenance.valid) trusted.push({ ...entry, provenance });
-    else rejected.push(provenance.reason);
-  }
-  if (!trusted.length) {
-    throw new Error(
-      `merge_review_authority_missing:${rejected.at(-1) || "unverified_verdict"}`,
-    );
-  }
-
-  const latest = trusted[trusted.length - 1];
+  const policy = verdictAuthorityPolicy({ env });
+  const latest = completed.at(-1);
   if (latest.label !== "approve-comment") {
     throw new Error(`merge_review_not_approved:${latest.label || "missing"}`);
   }
@@ -78,6 +79,7 @@ export function mergeReviewEvidenceForSnapshot(
     }
   }
 
+  const authority = reviewAuthority(latest, { policy, authorityVerifier, env, readFile, repo, pr, head, bullets });
   return Object.freeze({
     head,
     actor: viewer,
@@ -86,9 +88,12 @@ export function mergeReviewEvidenceForSnapshot(
     runId: latest.runId,
     label: latest.label,
     axes: Object.fromEntries(REQUIRED_AXES.map((axis) => [axis, bullets[axis]])),
-    authorityScopeSha256: latest.provenance.authority?.claims?.scopeSha256 ?? null,
-    authorityNonce: latest.provenance.authority?.claims?.nonce ?? null,
-    approvalMethod: latest.provenance.authority?.claims?.approvalMethod ?? null,
+    authorityMode: policy.authorityMode,
+    trusted: authority?.verified === true,
+    bodySha256: createHash("sha256").update(latest.comment.body).digest("hex"),
+    authorityScopeSha256: authority?.claims?.scopeSha256 ?? null,
+    authorityNonce: authority?.claims?.nonce ?? null,
+    approvalMethod: authority?.claims?.approvalMethod ?? null,
   });
 }
 
@@ -100,6 +105,9 @@ export function assertSameMergeReviewEvidence(expected = {}, snapshot = {}, opti
     "commentId",
     "runId",
     "label",
+    "authorityMode",
+    "trusted",
+    "bodySha256",
     "authorityScopeSha256",
     "authorityNonce",
     "approvalMethod",
