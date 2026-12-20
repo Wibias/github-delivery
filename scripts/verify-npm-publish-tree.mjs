@@ -1,57 +1,63 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
-const tracked = new Set(["npm", "tar", "glob", "minimatch"]);
+const platforms = ["linux", "win32"];
 const readJson = path => JSON.parse(readFileSync(path, "utf8"));
+const stat = path => lstatSync(path, { throwIfNoEntry: false });
+const packageName = platform => "@pnpm/exe." + platform + "-x64";
 
-export function verifyPublishingTree(root) {
+function lockedVersion(root) {
+  const pkg = readJson(join(root, "package.json"));
   const lock = readJson(join(root, "package-lock.json"));
-  const expected = new Map(Object.entries(lock.packages ?? {})
-    .filter(([path]) => /(?:^|\/)node_modules\/(?:npm|tar|glob|minimatch)$/.test(path))
-    .map(([path, entry]) => [path, entry.version]));
-  if (!expected.has("node_modules/npm") ||
-      expected.get("node_modules/npm") !== lock.packages[""]?.devDependencies?.npm) {
-    throw new Error("publishing_npm_lock_missing_or_unpinned");
+  const version = pkg.optionalDependencies?.[packageName("linux")];
+  const pins = Object.fromEntries(platforms.map(os => [packageName(os), version]));
+  if (!/^\d+\.\d+\.\d+$/.test(version) ||
+      !isDeepStrictEqual(pkg, { private: true, optionalDependencies: pins }) ||
+      lock.lockfileVersion !== 3 || Object.keys(lock.packages ?? {}).length !== platforms.length + 1 ||
+      !isDeepStrictEqual(lock.packages[""], { optionalDependencies: pins })) {
+    throw new Error("publishing_lock_invalid");
   }
-  for (const name of ["tar", "glob", "minimatch"]) {
-    if (![...expected.keys()].some(path => path.endsWith("/" + name))) {
-      throw new Error("publishing_dependency_lock_missing:" + name);
+  for (const os of platforms) {
+    const name = packageName(os);
+    const entry = lock.packages["node_modules/" + name];
+    const tarball = name.split("/")[1] + "-" + version + ".tgz";
+    if (entry?.version !== version || entry.optional !== true ||
+        entry.resolved !== "https://registry.npmjs.org/" + name + "/-/" + tarball ||
+        !/^sha512-[A-Za-z0-9+/]{86}==$/.test(entry.integrity) ||
+        !isDeepStrictEqual(entry.os, [os]) || !isDeepStrictEqual(entry.cpu, ["x64"]) ||
+        entry.dependencies || entry.bundleDependencies || entry.hasInstallScript) {
+      throw new Error("publishing_lock_invalid:" + name);
     }
   }
-  const actual = new Map();
-  function visit(parent = "") {
-    const relative = parent ? parent + "/node_modules" : "node_modules";
-    const directory = join(root, relative);
-    if (!existsSync(directory)) return;
-    function inspect(name) {
-      const path = relative + "/" + name;
-      const manifest = join(root, path, "package.json");
-      if (!existsSync(manifest)) return;
-      const entry = readJson(manifest);
-      if (tracked.has(name) || tracked.has(entry.name)) actual.set(path, entry.version);
-      visit(path);
-    }
-    for (const item of readdirSync(directory, { withFileTypes: true })) {
-      if (!item.isDirectory() || item.name.startsWith(".")) continue;
-      if (item.name.startsWith("@")) {
-        for (const sub of readdirSync(join(directory, item.name), { withFileTypes: true })) {
-          if (sub.isDirectory()) inspect(item.name + "/" + sub.name);
-        }
-      } else inspect(item.name);
-    }
+  return version;
+}
+
+export function verifyPublishingTree(root, { platform = process.platform, arch = process.arch } = {}) {
+  if (!platforms.includes(platform) || arch !== "x64") throw new Error("publishing_platform_unsupported");
+  const version = lockedVersion(root);
+  const name = packageName(platform);
+  const modules = join(root, "node_modules");
+  const scope = join(modules, "@pnpm");
+  const dir = join(modules, name);
+  // Optional dependencies select the host binary. Absence on the host is fatal.
+  if (![modules, scope, dir].every(path => stat(path)?.isDirectory()) ||
+      !stat(join(dir, "package.json"))?.isFile()) {
+    throw new Error("publishing_dependency_missing:" + name);
   }
-  visit();
-  for (const [path, version] of expected) {
-    if (!version || actual.get(path) !== version) {
-      throw new Error("publishing_dependency_version_mismatch:" + path);
-    }
+  if (readdirSync(modules).some(item => !["@pnpm", ".package-lock.json"].includes(item)) ||
+      readdirSync(scope).length !== 1 || stat(join(dir, "node_modules"))) {
+    throw new Error("publishing_dependency_unlocked");
   }
-  for (const path of actual.keys()) {
-    if (!expected.has(path)) throw new Error("publishing_dependency_unlocked:" + path);
+  const installed = readJson(join(dir, "package.json"));
+  if (installed.name !== name || installed.version !== version) {
+    throw new Error("publishing_dependency_version_mismatch:" + name);
   }
-  return Object.fromEntries([...actual].sort(([a], [b]) => a.localeCompare(b)));
+  const executable = join(dir, platform === "win32" ? "pnpm.exe" : "pnpm");
+  if (!stat(executable)?.isFile()) throw new Error("publishing_executable_missing");
+  return { name, version, executable };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

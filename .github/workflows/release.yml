@@ -21,6 +21,11 @@ permissions:
 jobs:
   validate:
     name: Validate release artifacts
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      npm_source: ${{ steps.recovery.outputs.source_commit }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -47,20 +52,53 @@ jobs:
           "$RELEASE_SOURCE_COMMIT"
           "$RELEASE_DEFAULT_BRANCH"
 
+      - name: Resolve verified npm source
+        if: startsWith(github.ref, 'refs/tags/v') && endsWith(github.ref, '-npm.1')
+        id: recovery
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node scripts/resolve-npm-recovery.mjs "$GITHUB_REF_NAME"
+
+      - name: Check out the original release commit
+        if: steps.recovery.outputs.source_commit != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.recovery.outputs.source_commit }}
+          persist-credentials: false
+
       - name: Run repository checks
         run: npm run check
 
       - name: Build release subjects
         env:
-          SOURCE_COMMIT: ${{ github.sha }}
+          SOURCE_COMMIT: ${{ steps.recovery.outputs.source_commit || github.sha }}
         run: npm run build:dist -- --source-commit "${SOURCE_COMMIT}"
 
       - name: Prepare and verify release
+        env:
+          RELEASE_REF: ${{ steps.recovery.outputs.source_ref || github.ref }}
+          SOURCE_COMMIT: ${{ steps.recovery.outputs.source_commit || github.sha }}
         run: >-
           node scripts/prepare-release.mjs
-          --event "${{ github.event_name }}"
-          --ref "${{ github.ref }}"
-          --source-commit "${{ github.sha }}"
+          --event "$GITHUB_EVENT_NAME"
+          --ref "$RELEASE_REF"
+          --source-commit "$SOURCE_COMMIT"
+
+      - name: Verify existing stable assets and attestation
+        if: steps.recovery.outputs.source_commit != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REF: ${{ steps.recovery.outputs.source_ref }}
+          SOURCE_COMMIT: ${{ steps.recovery.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          node scripts/verify-existing-release.mjs "$GITHUB_REPOSITORY" "${RELEASE_REF#refs/tags/}" \
+            dist/github-delivery-v*.zip dist/github-delivery-v*.tar.gz \
+            dist/manifest.json dist/SHA256SUMS dist/sbom.spdx.json
+          gh attestation verify dist/github-delivery-v*.zip --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$RELEASE_REF" --source-digest "$SOURCE_COMMIT" --deny-self-hosted-runners
 
       - name: Upload verified release evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -78,6 +116,7 @@ jobs:
           retention-days: 14
 
   authority_host:
+    if: ${{ !endsWith(github.ref, '-npm.1') }}
     name: Build Windows authority host release asset
     needs: validate
     runs-on: windows-latest
@@ -157,7 +196,7 @@ jobs:
 
   publish:
     name: Publish attested release
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: startsWith(github.ref, 'refs/tags/v') && !endsWith(github.ref, '-npm.1') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs:
       - validate
       - authority_host
@@ -254,17 +293,32 @@ jobs:
 
   publish_npm:
     name: Publish npm package
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_npm))
-    needs: publish
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_npm)) &&
+      !cancelled() && needs.validate.result == 'success' &&
+      ((needs.publish.result == 'success' && !endsWith(github.ref, '-npm.1')) ||
+       (needs.publish.result == 'skipped' && endsWith(github.ref, '-npm.1') &&
+        github.event_name == 'workflow_dispatch' && needs.validate.outputs.npm_source != ''))
+    needs:
+      - validate
+      - publish
     runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Check out repository
+      - name: Check out the tagged publisher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+
+      - name: Check out the verified package source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.npm_source || github.sha }}
+          path: npm-source
           persist-credentials: false
 
       - name: Set up Node.js
@@ -272,21 +326,24 @@ jobs:
         with:
           node-version: '^22.22.2'
           package-manager-cache: false
-          registry-url: https://registry.npmjs.org
 
       - name: Validate npm package
+        working-directory: npm-source
         run: npm run package:check
 
       - name: Audit locked publishing dependencies
-        run: npm audit --prefix .github/npm-publish --package-lock-only --include=dev --audit-level=moderate --registry=https://registry.npmjs.org
+        run: npm audit --prefix .github/npm-publish --package-lock-only --include=dev --include=optional --audit-level=moderate --registry=https://registry.npmjs.org
 
-      - name: Install trusted-publishing npm CLI
-        run: npm ci --prefix .github/npm-publish --include=dev --allow-remote=all --ignore-scripts
+      - name: Install pinned publisher
+        run: npm ci --prefix .github/npm-publish --include=dev --include=optional --ignore-scripts --registry=https://registry.npmjs.org
+
+      - name: Verify publisher signatures and attestations
+        working-directory: .github/npm-publish
+        run: npm audit signatures --registry=https://registry.npmjs.org
 
       - name: Verify installed publishing dependency versions
         run: node scripts/verify-npm-publish-tree.mjs
 
       - name: Publish or verify npm package
-        run: >-
-          node scripts/publish-npm-idempotent.mjs
-          .github/npm-publish/node_modules/npm/bin/npm-cli.js
+        working-directory: npm-source
+        run: node ../scripts/publish-npm-idempotent.mjs --publish

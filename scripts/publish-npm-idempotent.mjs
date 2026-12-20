@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 import { boundedSpawnSync } from "./lib/subprocess-policy.mjs";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { verifyPublishingTree } from "./verify-npm-publish-tree.mjs";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+
+const registry = "https://registry.npmjs.org/";
 
 export const DEFAULT_PUBLISH_VERIFY_DELAYS_MS = Object.freeze([
   1_000,
@@ -20,20 +25,26 @@ function sleepSync(milliseconds) {
   Atomics.wait(SLEEP_SIGNAL, 0, 0, milliseconds);
 }
 
-function run(npmCli, args, { allowNotFound = false } = {}) {
-  const result = boundedSpawnSync(process.execPath, [npmCli, ...args], {
-    cwd: process.cwd(),
-    encoding: "utf8",
-    maxBuffer: 20 * 1024 * 1024,
-  });
-  if (result.status === 0) return String(result.stdout || "").trim();
-  const detail = String(result.stderr || result.stdout || "").trim();
-  if (allowNotFound && /\bE404\b|\b404\b|not found/i.test(detail)) return null;
-  throw new Error(detail || `npm_command_failed:${result.status}`);
+function run(npmCli, args, { cwd, spawn = boundedSpawnSync } = {}) {
+  const result = spawn(npmCli, args, { cwd, encoding: "utf8", maxBuffer: 20 * 1024 * 1024 });
+  const output = String(result.stdout || "").trim();
+  if (result.status === 0) return output;
+  if (args[0] === "view" && result.status === 1) {
+    let error;
+    try {
+      error = JSON.parse(output).error;
+    } catch {
+      throw new Error("npm_command_failed:view");
+    }
+    if (error?.code === "ERR_PNPM_PACKAGE_NOT_FOUND" &&
+        error.message === "No matching version found for " + args[1]) return null;
+  }
+  throw new Error("npm_command_failed:" + args[0] + ":" + result.status + " " +
+    String(result.stderr || output).trim().slice(0, 1000));
 }
 
 function parseIntegrity(output, code) {
-  if (!output) return null;
+  if (output === null) return null;
   try {
     const value = JSON.parse(output);
     if (typeof value === "string" && value) return value;
@@ -54,7 +65,7 @@ function publishVerificationError(spec, expectedIntegrity, observedIntegrity) {
 }
 
 function parseVersion(output, code) {
-  if (!output) return null;
+  if (output === null) return null;
   try {
     const value = JSON.parse(output);
     if (typeof value === "string" && value) return value;
@@ -67,7 +78,7 @@ function parseVersion(output, code) {
   throw new Error(code);
 }
 
-export function parsePackIntegrity(output) {
+function parsePack(output) {
   const code = "npm_pack_integrity_missing";
   let value;
   try {
@@ -76,7 +87,9 @@ export function parsePackIntegrity(output) {
     throw new Error(code);
   }
   let entry;
-  if (Array.isArray(value) && value.length === 1) {
+  if (typeof value?.name === "string" && value.name) {
+    entry = value;
+  } else if (Array.isArray(value) && value.length === 1) {
     [entry] = value;
   } else if (value && typeof value === "object" && !Array.isArray(value)) {
     const rows = Object.entries(value);
@@ -85,40 +98,38 @@ export function parsePackIntegrity(output) {
   if (typeof entry?.integrity !== "string" || !/^sha512-[A-Za-z0-9+/]+={0,2}$/.test(entry.integrity)) {
     throw new Error(code);
   }
-  return entry.integrity;
+  return entry;
 }
 
-export function localPackageIntegrity(npmCli) {
-  const directory = mkdtempSync(join(tmpdir(), "github-delivery-npm-pack-"));
-  try {
-    const output = run(npmCli, [
-      "pack",
-      "--json",
-      "--ignore-scripts",
-      "--pack-destination",
-      directory,
-    ]);
-    return parsePackIntegrity(output);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
+export function parsePackIntegrity(output) {
+  return parsePack(output).integrity;
+}
+
+function packArchive(npmCli, pkg, cwd, directory, spawn) {
+  const output = run(npmCli, [
+    "pack", "--json", "--ignore-scripts", "--pack-destination", directory,
+  ], { cwd, spawn });
+  const packed = parsePack(output);
+  const { integrity } = packed;
+  const archive = join(directory, pkg.name + "-" + pkg.version + ".tgz");
+  const expected = [...pkg.files, "README.md", "LICENSE", "package.json"].sort();
+  if (packed.name !== pkg.name || packed.version !== pkg.version || packed.filename !== archive ||
+      !Array.isArray(packed.files) || !isDeepStrictEqual(packed.files.map(file => file.path).sort(), expected) ||
+      !lstatSync(archive, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error("npm_pack_contents_invalid");
   }
+  const digest = createHash("sha512").update(readFileSync(archive)).digest("base64");
+  if (integrity !== "sha512-" + digest) throw new Error("npm_pack_integrity_mismatch");
+  return { archive, integrity };
 }
 
-export function publishedPackageIntegrity(npmCli, spec) {
-  const output = run(
-    npmCli,
-    ["view", spec, "dist.integrity", "--json"],
-    { allowNotFound: true },
-  );
+export function publishedPackageIntegrity(npmCli, spec, spawn) {
+  const output = run(npmCli, ["view", spec, "dist.integrity", "--json", "--registry=" + registry], { spawn });
   return parseIntegrity(output, "npm_published_integrity_invalid");
 }
 
-export function publishedPackageVersion(npmCli, spec) {
-  const output = run(
-    npmCli,
-    ["view", spec, "version", "--json"],
-    { allowNotFound: true },
-  );
+export function publishedPackageVersion(npmCli, spec, spawn) {
+  const output = run(npmCli, ["view", spec, "version", "--json", "--registry=" + registry], { spawn });
   return parseVersion(output, "npm_published_version_invalid");
 }
 
@@ -150,64 +161,68 @@ export function verifyPublishedPackageIntegrity({
   throw publishVerificationError(spec, expectedIntegrity, null);
 }
 
-export function publishNpmIdempotent({ npmCli, packageJsonPath = "package.json" }) {
-  const packageJson = JSON.parse(readFileSync(resolve(packageJsonPath), "utf8"));
-  const name = String(packageJson.name || "").trim();
-  const version = String(packageJson.version || "").trim();
-  if (!name || !/^\d+\.\d+\.\d+$/.test(version)) {
+export function publishNpmIdempotent({
+  npmCli, cwd = process.cwd(), spawn = boundedSpawnSync, env = process.env, dryRun = false,
+}) {
+  const pkg = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+  const { name, version } = pkg;
+  if (name !== "github-delivery" || !/^\d+\.\d+\.\d+$/.test(version) ||
+      pkg.publishConfig?.access !== "public" || pkg.publishConfig.registry !== registry) {
     throw new Error("npm_package_identity_invalid");
   }
-  const spec = `${name}@${version}`;
-  const localIntegrity = localPackageIntegrity(npmCli);
-  const existingIntegrity = publishedPackageIntegrity(npmCli, spec);
-  if (existingIntegrity) {
-    if (existingIntegrity !== localIntegrity) {
-      throw new Error(
-        `npm_existing_version_integrity_mismatch:${spec}: expected ${localIntegrity}, observed ${existingIntegrity}`,
-      );
-    }
-    return { spec, status: "already_published", integrity: localIntegrity };
+  const tag = "refs/tags/v" + version;
+  if (!dryRun && (env.GITHUB_ACTIONS !== "true" || ![tag, tag + "-npm.1"].includes(env.GITHUB_REF) ||
+      !env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)) {
+    throw new Error("npm_publish_context_invalid");
   }
-
-  const existingVersion = publishedPackageVersion(npmCli, spec);
-  if (existingVersion) {
-    const verifiedIntegrity = verifyPublishedPackageIntegrity({
-      npmCli,
-      spec,
-      expectedIntegrity: localIntegrity,
-      allowMissingAfterRetries: true,
-    });
-    if (!verifiedIntegrity) {
-      throw new Error(`npm_existing_version_integrity_missing:${spec}`);
+  const spec = name + "@" + version;
+  const directory = mkdtempSync(join(tmpdir(), "github-delivery-npm-pack-"));
+  try {
+    const { archive, integrity } = packArchive(npmCli, pkg, cwd, directory, spawn);
+    const args = ["publish", archive, "--access", "public", "--ignore-scripts", "--registry=" + registry];
+    if (dryRun) {
+      run(npmCli, [...args, "--dry-run"], { cwd: directory, spawn });
+      return { spec, status: "dry_run", integrity };
     }
-    return { spec, status: "already_published", integrity: localIntegrity };
-  }
 
-  run(npmCli, ["publish", "--access", "public", "--ignore-scripts"]);
-  const publishedIntegrity = verifyPublishedPackageIntegrity({
-    npmCli,
-    spec,
-    expectedIntegrity: localIntegrity,
-    allowMissingAfterRetries: true,
-  });
-  return {
-    spec,
-    status: "published",
-    integrity: localIntegrity,
-    registryVerification: publishedIntegrity ? "verified" : "deferred",
-  };
+    const lookup = (cli, target) => publishedPackageIntegrity(cli, target, spawn);
+    const verification = { npmCli, spec, expectedIntegrity: integrity, lookup };
+    const existingIntegrity = publishedPackageIntegrity(npmCli, spec, spawn);
+    if (existingIntegrity) {
+      if (existingIntegrity !== integrity) throw new Error("npm_existing_version_integrity_mismatch:" + spec);
+      return { spec, status: "already_published", integrity };
+    }
+
+    const existingVersion = publishedPackageVersion(npmCli, spec, spawn);
+    if (existingVersion) {
+      if (existingVersion !== version || !verifyPublishedPackageIntegrity({
+        ...verification, allowMissingAfterRetries: true,
+      })) throw new Error("npm_existing_version_integrity_missing:" + spec);
+      return { spec, status: "already_published", integrity };
+    }
+
+    run(npmCli, args, { cwd: directory, spawn });
+    verifyPublishedPackageIntegrity(verification);
+    return { spec, status: "published", integrity, registryVerification: "verified" };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : null;
 const modulePath = resolve(fileURLToPath(import.meta.url));
 if (invokedPath && invokedPath === modulePath) {
-  const npmCli = process.argv[2];
-  if (!npmCli) {
-    console.error("Usage: node scripts/publish-npm-idempotent.mjs <npm-cli.js>");
+  const mode = process.argv[2];
+  if (process.argv.length !== 3 || !["--dry-run", "--publish"].includes(mode)) {
+    console.error("Usage: node scripts/publish-npm-idempotent.mjs --dry-run|--publish");
     process.exit(2);
   }
   try {
-    process.stdout.write(`${JSON.stringify(publishNpmIdempotent({ npmCli: resolve(npmCli) }), null, 2)}\n`);
+    const root = fileURLToPath(new URL("../.github/npm-publish/", import.meta.url));
+    const { executable, version } = verifyPublishingTree(root);
+    if (run(executable, ["--version"]) !== version) throw new Error("publishing_executable_version_mismatch");
+    const result = publishNpmIdempotent({ npmCli: executable, dryRun: mode === "--dry-run" });
+    console.log(JSON.stringify(result, null, 2));
   } catch (error) {
     console.error(String(error?.message || error));
     process.exit(2);
