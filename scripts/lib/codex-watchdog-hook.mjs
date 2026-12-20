@@ -170,7 +170,6 @@ function hasReportStructure(message) {
 }
 
 function announcesGermanToolAction(clause) {
-  // Both "Ich teste jetzt" and "Jetzt teste ich" announce the same action.
   const text = clause.trim().replace(/^(jetzt|nun|als nächstes) (\p{L}+) ich\b/iu, "ich $2 $1");
   if (!/^ich /i.test(text) || /\b(?:nicht|nichts|kein(?:e|en|em|er|es)?|erst nach|wenn|falls|sofern)\b/i.test(text)) {
     return false;
@@ -201,7 +200,6 @@ function stopDecision(watchdog, input, recoveryAttempts, maxRecoveryAttempts) {
   }
 
   const announcedToolAction = hasExplicitStopActionCommitment(message);
-  // Length alone cannot start recovery for a completed subagent deliverable.
   const subagentLengthOnly = input.hook_event_name === "SubagentStop"
     && recoveryAttempts === 0
     && decision.reason === "no_progress_generation_budget_exhausted";
