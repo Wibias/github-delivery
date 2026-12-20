@@ -128,6 +128,7 @@ test("a German completion with a new tool commitment stays in recovery", () => {
     "Ich werde jetzt erst die Tests ausführen.",
     "Ich werde jetzt die Datei README.md ändern.",
     "Ich führe jetzt die Tests aus und ändere nichts.",
+    "Ich führe jetzt die Tests aus und werde nichts ändern.",
   ]) {
     const result = evaluateCodexHook({
       hook_event_name: "Stop",
@@ -215,6 +216,8 @@ test("a heading qualifies a report on a fresh Stop but cannot cancel a pending t
 
 test("the completed answer hard limit also holds below the ordinary generation limit", () => {
   const options = { stopFinalizationCharSoftLimit: 500, stopFinalizationCharHardLimit: 1_000 };
+  const plain = evaluateCodexHook({ hook_event_name: "Stop", last_assistant_message: "x".repeat(1_001) }, {}, options);
+  assert.equal(plain.output, null);
   for (const length of [999, 1_000, 1_001, 11_999]) {
     const result = evaluateCodexHook({
       hook_event_name: "Stop",

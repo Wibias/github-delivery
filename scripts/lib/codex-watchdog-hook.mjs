@@ -185,7 +185,7 @@ function hasReportStructure(message) {
 function announcesGermanToolAction(clause) {
   const text = clause.replace(/^(jetzt|nun|als nächstes) (\p{L}+) ich\b/iu, "ich $2 $1");
   if (!/^ich /i.test(text)) return false;
-  const [action] = text.split(/\s+(?:und|aber|sondern)\s+(?=(?:ich |führe |rufe |starte |teste |prüfe |lese |öffne |ändere |installiere ))/iu, 1);
+  const [action] = text.split(/ (?:und|aber|sondern) (?=(?:ich|werde|führe|rufe|starte|teste|prüfe|lese|öffne|ändere|installiere) )/iu, 1);
   if (/\b(?:nicht|nichts|nie(?:mals)?|kein(?:e|en|em|er|es)?|(?:erst|nur) (?:nach|mit|bei)|wenn|falls|sofern)\b/i.test(action)) {
     return false;
   }
@@ -264,8 +264,8 @@ export function evaluateCodexHook(input, state = {}, options = {}) {
   // a pending action or skip the watchdog's intent and protocol checks.
   const finalizing = (
     (event === "Stop" || (event === "SubagentStop" && narrationRecoveryAttempts > 0))
-    && (message.length >= stopFinalizationCharHardLimit
-      || hasStopFinalizationDisposition(message)
+    && message.length <= Math.max(DEFAULT_STOP_FINALIZATION_CHAR_HARD_LIMIT, stopFinalizationCharHardLimit)
+    && (hasStopFinalizationDisposition(message)
       || (narrationRecoveryAttempts === 0 && hasReportStructure(message)))
   );
   const config = {
