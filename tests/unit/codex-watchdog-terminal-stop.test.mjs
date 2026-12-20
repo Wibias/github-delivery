@@ -23,8 +23,6 @@ function beginNarrationRecovery() {
   return first;
 }
 
-// Sanitized replay of a 36,924-character research answer. The next request
-// used the same model in the same chat and was blocked after three retries.
 test("a finished research report leaves the next same-model prompt usable", () => {
   const options = { stateRoot: tempFixture("gd-research-stop-") };
   const session = { session_id: "research", model: "same-model" };
