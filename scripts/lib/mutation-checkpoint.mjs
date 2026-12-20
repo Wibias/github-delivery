@@ -54,7 +54,17 @@ function routedWorkflowIntentSlot(snapshot, request) {
   if (ROUTED_WORKFLOW_INTENT[workflow]?.[phase]?.has(action) !== true) {
     return null;
   }
-  return `${workflow}:${phase}:${action}`;
+  const slot = `${workflow}:${phase}:${action}`;
+  // A fork draft is a distinct source intent. Bind it only after the locked
+  // operation, reviewed base and draft scope have been verified.
+  if (slot === "create-pr-from-local-work:OPEN_PR:create_pr" && request.forkRepo) {
+    if (request.forkRepo !== request.headRepo || !request.publishedHead ||
+        snapshot.publicationPlan?.operationKeys?.create_pr !== mutationOperationKey(request)) {
+      throw new Error("fork_intent_scope_mismatch");
+    }
+    return slot + ":fork:" + request.forkRepo.toLowerCase();
+  }
+  return slot;
 }
 
 function assertRoutedWorkflowIntentBinding(snapshot, request) {
@@ -207,7 +217,8 @@ export function replanCreatePrPublicationPlanCheckpoint({
     }
     return structuredClone(existing);
   }
-  if (next.mode !== "already-published") {
+  const forkPush = next.mode === "push" && plan.requests[0]?.forkRepo;
+  if (next.mode !== "already-published" && !forkPush) {
     throw new Error("create_pr_publication_replan_mode_invalid");
   }
   const text = String(reason || "").trim();
@@ -231,20 +242,36 @@ export function replanCreatePrPublicationPlanCheckpoint({
   if (!sameIdentity(existing.headSha, snapshot.headSha)) {
     throw new Error("create_pr_publication_plan_stale");
   }
-  if (!sameIdentity(next.publishedHead.repo, snapshot.repo)) {
-    throw new Error("create_pr_publication_replan_repo_mismatch");
-  }
-  if (!sameIdentity(next.publishedHead.sha, snapshot.headSha)) {
-    throw new Error("create_pr_publication_replan_head_mismatch");
-  }
-  const createRequest = Array.isArray(plan?.requests) ? plan.requests[0] : null;
-  if (
-    !createRequest ||
-    !sameIdentity(createRequest.repo, snapshot.repo) ||
-    String(createRequest.base || "") !== String(gate.baseRef || "") ||
-    next.publishedHead.branch !== String(gate.headRef || "")
-  ) {
-    throw new Error("create_pr_publication_replan_scope_mismatch");
+  if (forkPush) {
+    // A failed same-repo attempt can change only the source, not the reviewed PR or lease.
+    const [push, create] = plan.requests;
+    const { forkRepo, reviewedBase, base, ...oldPush } = push;
+    const { headRepo, forkRepo: source, reviewedBase: reviewed, ...oldCreate } = create;
+    oldCreate.head = push.branch;
+    if (source !== forkRepo || headRepo !== forkRepo || create.head !== forkRepo.split("/")[0] + ":" + push.branch ||
+        reviewed !== reviewedBase || base !== create.base || push.expectedRemoteTip !== "absent" ||
+        mutationOperationKey(oldPush) !== existing.operationKeys.push_code ||
+        mutationOperationKey(oldCreate) !== existing.operationKeys.create_pr) {
+      throw new Error("create_pr_publication_replan_scope_mismatch");
+    }
+    assertPreOpenPublicationEvidence(snapshot, push);
+    assertPreOpenPublicationEvidence(snapshot, create);
+  } else {
+    if (!sameIdentity(next.publishedHead.repo, snapshot.repo)) {
+      throw new Error("create_pr_publication_replan_repo_mismatch");
+    }
+    if (!sameIdentity(next.publishedHead.sha, snapshot.headSha)) {
+      throw new Error("create_pr_publication_replan_head_mismatch");
+    }
+    const createRequest = Array.isArray(plan?.requests) ? plan.requests[0] : null;
+    if (
+      !createRequest ||
+      !sameIdentity(createRequest.repo, snapshot.repo) ||
+      String(createRequest.base || "") !== String(gate.baseRef || "") ||
+      next.publishedHead.branch !== String(gate.headRef || "")
+    ) {
+      throw new Error("create_pr_publication_replan_scope_mismatch");
+    }
   }
   const receipts = normalizeCreatePrPublicationReceipts(snapshot.publicationReceipts);
   if (Object.keys(receipts).length > 0) {

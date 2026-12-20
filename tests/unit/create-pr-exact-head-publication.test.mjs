@@ -176,6 +176,77 @@ function runner({
   };
 }
 
+const forkRepo = "alice/widgets";
+const forkUrl = "https://github.com/alice/widgets.git";
+const forkOptions = { forkRepo, reviewedBase: BASE, expectedRemoteTip: "absent" };
+
+function forkRunner({ login = "alice", parent = REPO, pushUrl = forkUrl, tip = "absent", base = BASE } = {}) {
+  const fallback = runner({ branchSha: tip, repoUrl: forkUrl });
+  return (cmd, args) => {
+    const ok = stdout => ({ status: 0, stdout });
+    if (cmd === "git" && args.includes("--push")) return ok(pushUrl);
+    if (cmd === "gh" && args[1] === "user") return ok(login);
+    if (cmd === "gh" && args[1] === "repos/" + forkRepo) return ok(JSON.stringify({
+      fork: true, owner: { login: "alice" }, parent: { full_name: parent },
+      permissions: { push: true }, full_name: forkRepo, clone_url: forkUrl,
+    }));
+    if (cmd === "gh" && args[1] === "repos/acme/widgets/branches/main") return ok(base);
+    return fallback(cmd, args);
+  };
+}
+
+test("fork publication keeps upstream scope and checks the actual push target and base", () => {
+  const [push, create] = pushPlan("controller", forkOptions).requests;
+  assert.equal(create.head, "alice:" + BRANCH);
+  assert.equal(create.repo, REPO);
+  assert.equal(create.headRepo, forkRepo);
+  preflightLifecycleMutation({ request: push, runner: forkRunner() });
+  assert.equal(verifyPublishedHead({ request: create, runner: forkRunner({ tip: HEAD }) }).baseSha, BASE);
+  for (const [options, error] of [
+    [{ login: "bob" }, /ownership/], [{ parent: "evil/widgets" }, /parent/],
+    [{ pushUrl: forkUrl + "\nhttps://github.com/other/widgets.git" }, /remote_mismatch/],
+    [{ base: MOVED }, /base_changed/], [{ tip: MOVED }, /expected_remote_tip_mismatch/],
+  ]) assert.throws(() => preflightLifecycleMutation({ request: push, runner: forkRunner(options) }), error);
+  assert.throws(() => verifyPublishedHead({ request: create, runner: forkRunner({ tip: MOVED }) }), /published_head_mismatch/);
+});
+
+test("replanning a failed push can only qualify its source; old receipts cannot transfer", () => withTemp(dir => {
+  const path = writeCheckpoint(dir, checkpointSnapshot());
+  const plan = opts => buildCreatePrPublicationPlan({
+    repo: REPO, remote: "origin", branch: BRANCH, base: BASE_REF, expectedRemoteTip: "absent",
+    newTip: HEAD, originalLocalTip: HEAD, body: "Body", title: "Test", idempotencyKey: "fork-test",
+    checkpoint: path, ...opts,
+  }, { verifyAfterPush: true });
+  lockCreatePrPublicationPlanCheckpoint({ path, plan: plan({}) });
+  const original = plan({}).requests[1];
+  mutationExecutionContextFromCheckpoint({ path, request: original });
+  const replan = opts => replanCreatePrPublicationPlanCheckpoint({
+    path, plan: plan({ ...forkOptions, ...opts }), reason: "Wrong remote",
+  });
+  assert.throws(() => replan({ title: "Other" }), /scope_mismatch/);
+  assert.throws(() => replan({ reviewedBase: MOVED }), /scope_mismatch/);
+  assert.equal(replan({}).replannedFrom.reason, "Wrong remote");
+  const draft = plan(forkOptions).requests[1];
+  const context = request => mutationExecutionContextFromCheckpoint({ path, request });
+  assert.throws(() => context(original), /publication_plan_mismatch/);
+  assert.throws(() => context({ ...draft, title: "Not approved" }), /publication_plan_mismatch/);
+  assert.equal(context(draft).trustedWorkflowIntent, true);
+  assert.equal(context(draft).trustedWorkflowIntent, true);
+  assert.throws(() => replan({ forkRepo: "bob/widgets" }), /scope_mismatch/);
+}));
+
+test("fork draft verification rejects different head owners, non-drafts and missing markers", () => {
+  const request = { ...pushPlan("controller", forkOptions).requests[1], idempotencyMarker: "marker" };
+  const row = { draft: true, body: "Body marker", base: { ref: BASE_REF, repo: { full_name: REPO } },
+    head: { ref: BRANCH, sha: HEAD, repo: { full_name: forkRepo } } };
+  const verify = overrides => verifyLifecycleMutation({ request,
+    runner: () => ({ status: 0, stdout: JSON.stringify([{ ...row, ...overrides }]) }) });
+  assert.equal(verify({}).headRefOid, HEAD);
+  for (const mismatch of [{ draft: false }, { body: "Body" }, { head: { ...row.head, repo: { full_name: REPO } } }]) {
+    assert.throws(() => verify(mismatch), /fork_pr_verification_failed/);
+  }
+});
+
 function duplicatePull() {
   return {
     number: 391,

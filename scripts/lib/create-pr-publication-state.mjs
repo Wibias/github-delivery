@@ -157,6 +157,8 @@ export function normalizeCreatePrPublicationPlanLock(value) {
         push_code: pushKey,
         create_pr: createKey,
       },
+      ...(normalizeReplannedFrom(value.replannedFrom)
+        ? { replannedFrom: normalizeReplannedFrom(value.replannedFrom) } : {}),
       lockedAt: Number.isFinite(value.lockedAt) ? value.lockedAt : null,
     };
   }

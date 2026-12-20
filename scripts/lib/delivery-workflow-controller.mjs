@@ -232,6 +232,9 @@ export function assertPreOpenPublicationEvidence(snapshot, request = null) {
     throw new Error("pre_open_evidence_scope_mismatch");
   }
   if (
+    request?.forkRepo && (!sameIdentity(request.reviewedBase, gate.baseSha) || request.base !== gate.baseRef)
+  ) throw new Error("pre_open_evidence_scope_mismatch");
+  if (
     request?.action === "push_code" &&
     !sameIdentity(request?.newTip, gate.headSha)
   ) {

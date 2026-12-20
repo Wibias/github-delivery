@@ -115,12 +115,39 @@ function assertRemoteRepoIdentity(request, runner) {
   }
 }
 
+function verifyFork(request, runner) {
+  const { repo, forkRepo, remote, base, reviewedBase } = request;
+  if (![repo, forkRepo].every(name => /^[\w-]+\/[\w.-]+$/.test(name)) ||
+      sameRepo(repo, forkRepo) || !base || !/^[\da-f]{40,64}$/.test(reviewedBase)) {
+    throw new Error("fork_scope_invalid");
+  }
+  const login = run(runner, ["gh", "api", "user", "--jq", ".login"]);
+  const fork = parseJson(run(runner, ["gh", "api", `repos/${forkRepo}`]), "fork_invalid_json");
+  if (!fork.fork || !sameRepo(fork.full_name, forkRepo) || !sameRepo(fork.owner?.login, login) ||
+      !sameRepo(fork.parent?.full_name, repo) || fork.permissions?.push !== true) {
+    throw new Error("fork_ownership_or_parent_mismatch");
+  }
+  const urls = new Set([fork.clone_url, fork.ssh_url].filter(Boolean));
+  for (const flags of [["--all"], ["--push", "--all"]]) {
+    const url = run(runner, ["git", "remote", "get-url", ...flags, remote]);
+    if (!urls.has(url)) throw new Error("fork_remote_mismatch");
+  }
+  const sha = run(runner, ["gh", "api", `repos/${repo}/branches/${encodeURIComponent(base)}`, "--jq", ".commit.sha"]);
+  if (sha !== reviewedBase) throw new Error("fork_reviewed_base_changed");
+  return sha;
+}
+
 function assertPushTarget(request, runner, baselineStore) {
   const remote = String(required(request.remote, "remote"));
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(remote)) throw new Error("remote_invalid");
   const branch = String(required(request.branch, "branch"));
   run(runner, ["git", "check-ref-format", `refs/heads/${branch}`]);
-  assertRemoteRepoIdentity(request, runner);
+  if (request.forkRepo) {
+    if (request.expectedRemoteTip !== "absent") throw new Error("fork_publication_requires_new_branch");
+    verifyFork(request, runner);
+  } else {
+    assertRemoteRepoIdentity(request, runner);
+  }
 
   const expected = exactSha(request.expectedRemoteTip, "expected_remote_tip", { absent: true });
   const originalLocalTip = exactSha(request.originalLocalTip, "original_local_tip");
@@ -378,13 +405,15 @@ export function verifyPublishedHead({ request, runner } = {}) {
   const base = String(required(scope.base, "published_head_base"));
   run(runner, ["git", "check-ref-format", `refs/heads/${branch}`]);
   run(runner, ["git", "check-ref-format", `refs/heads/${base}`]);
-  assertRemoteRepoIdentity({ repo, remote }, runner);
+  if (request.forkRepo && request.headRepo !== request.forkRepo) throw new Error("fork_head_mismatch");
+  const forkBase = request.forkRepo ? verifyFork({ ...request, remote }, runner) : null;
+  if (!forkBase) assertRemoteRepoIdentity({ repo, remote }, runner);
   const observed = readRemoteHead(runner, remote, branch);
   if (observed === "absent") throw new Error("published_head_branch_absent");
   if (observed !== scope.sha) {
     throw new Error(`published_head_mismatch: expected ${scope.sha}, observed ${observed}`);
   }
-  const baseSha = readRemoteHead(runner, remote, base);
+  const baseSha = forkBase ?? readRemoteHead(runner, remote, base);
   if (baseSha === "absent") throw new Error("published_head_base_absent");
   const ancestry = String(
     run(runner, [
@@ -639,6 +668,18 @@ export function verifyLifecycleMutation({ request, runner, baselineStore }) {
     const head = String(required(request.head, "head"));
     if (request.publishedHead) {
       const scope = assertPublishedHeadScope(request);
+      if (request.forkRepo) {
+        const endpoint = `repos/${repo}/pulls?state=open&head=${encodeURIComponent(head)}&base=${encodeURIComponent(request.base)}`;
+        const rows = parseJson(run(runner, ["gh", "api", endpoint]), "fork_pr_invalid_json");
+        const matches = rows.filter(row => sameRepo(row.head?.repo?.full_name, request.forkRepo) &&
+          row.head.ref === scope.branch && row.head.sha === scope.sha && row.base?.ref === scope.base &&
+          sameRepo(row.base.repo?.full_name, repo) && row.draft === true);
+        if (matches.length !== 1 || (request.idempotencyMarker && !matches[0].body?.includes(request.idempotencyMarker))) {
+          throw new Error("fork_pr_verification_failed");
+        }
+        assertPublishedMarkdown(matches[0].body);
+        return { body: matches[0].body, headRefOid: scope.sha, url: matches[0].html_url };
+      }
       const raw = run(runner, [
         "gh",
         "pr",
