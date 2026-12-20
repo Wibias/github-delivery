@@ -108,7 +108,7 @@ A PR-scoped grant binds the live head branch in its signed resource and in `scop
 
 When `authorityMode` is explicitly `off` and publication is already authorized by the routed user request, the full-review workflow may publish its verdict under the ordinary mutation policy without obtaining a Windows Hello grant. The absence of trusted authority must remain explicit; a verifier inspecting an existing comment must never manufacture signed provenance that was not used.
 
-The merge driver applies the same live policy. In `off` mode an unsigned verdict must be a complete publication by the authenticated actor on the exact PR head, with a comment ID, matching PR number, full review marker and broker idempotency marker. The driver reports `trusted: false` and leaves the signature fields empty. A signed verdict or an explicit verifier still requires valid signed provenance. The driver pins the body digest and mode across recaptures so a changed review or setting interrupts the merge.
+The merge driver applies the same live policy. In `off` mode an unsigned verdict must be a complete publication by the authenticated actor on the exact PR head, with a comment ID, matching PR number, opening verdict heading and full review marker. These checks also apply after a comment repair. The driver reports `trusted: false` and leaves the signature fields empty. A signed verdict or an explicit verifier still requires valid signed provenance. The driver pins the body digest and mode across recaptures so a changed review or setting interrupts the merge.
 
 Offline security fixtures that explicitly provide `--authority-public-key-file` remain strict regardless of local user config so verifier regression tests cannot be weakened by a developer machine setting.
 

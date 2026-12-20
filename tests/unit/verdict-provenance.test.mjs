@@ -11,7 +11,7 @@ import test from "node:test";
 
 import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { authorityScopeSha256 } from "../../scripts/lib/authority-scope.mjs";
-import { idempotencyMarker } from "../../scripts/lib/github-mutation-broker.mjs";
+import { planMutationRequest } from "../../scripts/lib/github-mutation-broker.mjs";
 import { assertSameMergeReviewEvidence, mergeReviewEvidenceForSnapshot } from "../../scripts/lib/merge-review-evidence.mjs";
 import { stampReviewVerdictRequest } from "../../scripts/lib/review-verdict-marker.mjs";
 
@@ -231,11 +231,16 @@ test("accepts a branch-bound grant and reconstructs its signed scope", () => {
   );
 });
 
-function publishedReview(body = verdictBody()) {
+function publishedReview(body = verdictBody(), action = "post_comment") {
+  const plan = planMutationRequest({
+    schemaVersion: 1, action, repo: "acme/widget", pr: 42, expectedHead: HEAD,
+    mutationMode: "review", idempotencyKey: "full-review-42-provenance", body,
+    ...(action === "edit_own_comment" ? { commentId: 381 } : {}),
+  });
   const comment = {
     id: 381,
     user: { login: "Wibias" },
-    body: body + "\n\n" + idempotencyMarker("full-review-42-provenance"),
+    body: plan.request.body,
   };
   return {
     repo: "acme/widget",
@@ -246,7 +251,8 @@ function publishedReview(body = verdictBody()) {
 }
 
 const ordinary = {
-  env: { GITHUB_DELIVERY_AUTHORITY_MODE: "off", GITHUB_DELIVERY_AUTHORITY_TRUST_STORE: "unused" },
+  config: { schemaVersion: 1, authorityMode: "off" },
+  env: { GITHUB_DELIVERY_AUTHORITY_TRUST_STORE: "unused" },
   readFile: () => assert.fail("ordinary review evidence must not open the authority trust store"),
 };
 
@@ -265,13 +271,24 @@ test("a published review in off mode is usable without claiming a signed approva
   assert.throws(() => assertSameMergeReviewEvidence(proof, edited, ordinary), /merge_review_evidence_changed/);
 });
 
+test("off mode recognizes repaired verdicts and text that names the authority marker", () => {
+  const repaired = publishedReview(verdictBody(), "edit_own_comment");
+  assert.equal(mergeReviewEvidenceForSnapshot(repaired, ordinary).commentId, 381);
+  const mention = publishedReview(verdictBody().replace("full detail", "Checked github-delivery:review-authority."));
+  assert.equal(mergeReviewEvidenceForSnapshot(mention, ordinary).trusted, false);
+  const malformed = publishedReview(verdictBody() + "\n\n<!-- github-delivery:review-authority invalid -->");
+  assert.throws(() => mergeReviewEvidenceForSnapshot(malformed, {
+    ...ordinary, readFile: () => "{}",
+  }), /merge_review_authority_missing/);
+});
+
 test("off mode keeps the authenticated publisher, exact head, publication format, decision and review axes mandatory", () => {
   const foreign = publishedReview();
   foreign.evidence.viewer.login = "another-reviewer";
   const stale = publishedReview();
   stale.headOid = "f".repeat(40);
   const generic = publishedReview();
-  generic.evidence.feedback.issueComments[0].body = verdictBody();
+  generic.evidence.feedback.issueComments[0].body = "Example in a discussion:\n\n" + verdictBody();
   for (const snapshot of [
     foreign, stale, generic,
     publishedReview(verdictBody().replace("### TLDR", "Summary")),
@@ -293,11 +310,11 @@ test("a later review with invalid authority cannot fall back to an earlier appro
     ...comments, { ...comments[0], id: 382, body: comments[0].body.replace("full detail", "changed detail") },
   ];
   assert.throws(() => mergeReviewEvidenceForSnapshot(snapshot, {
-    env: { GITHUB_DELIVERY_AUTHORITY_MODE: "off" },
+    ...ordinary,
     authorityVerifier: readFileSync(fixture.publicKeyPath, "utf8"),
   }), /merge_review_authority_missing/);
   assert.throws(() => mergeReviewEvidenceForSnapshot(snapshot, {
-    env: { GITHUB_DELIVERY_AUTHORITY_MODE: "off", GITHUB_DELIVERY_AUTHORITY_TRUST_STORE: "fixture" },
+    ...ordinary,
     readFile: () => "{}",
   }), /merge_review_authority_missing/);
 });
@@ -310,7 +327,7 @@ test("protected modes, legacy enforcement and explicit verifiers still require a
     { GITHUB_DELIVERY_AUTHORITY_MODE: "all" },
     { GITHUB_DELIVERY_AUTHORITY_MODE: "off", GITHUB_DELIVERY_REQUIRE_TRUSTED_AUTHORITY: "1" },
   ]) {
-    const options = { env: { ...env, GITHUB_DELIVERY_AUTHORITY_TRUST_STORE: "fixture" }, readFile: () => "{}" };
+    const options = { ...ordinary, env: { ...ordinary.env, ...env }, readFile: () => "{}" };
     assert.throws(() => mergeReviewEvidenceForSnapshot(snapshot, options), /review_authority_marker_missing/);
   }
   assert.throws(() => mergeReviewEvidenceForSnapshot(snapshot, {
@@ -338,7 +355,7 @@ test("merge review evidence accepts a branch-bound trusted verdict", () => {
         pullRequest: { headRefName: "feature/audit" },
       },
     },
-    { authorityVerifier: readFileSync(fixture.publicKeyPath, "utf8") },
+    { ...ordinary, authorityVerifier: readFileSync(fixture.publicKeyPath, "utf8") },
   );
   assert.equal(evidence.label, "approve-comment");
   assert.equal(evidence.trusted, true);

@@ -19,11 +19,12 @@ function reviewAuthority(entry, { policy, authorityVerifier, env, readFile, repo
   const { body, id } = entry.comment;
   // An ordinary broker publication carries no signature. An explicit verifier
   // or a signed review still requires verification even if the user opted out.
-  if (!policy.enforceProvenance && authorityVerifier === undefined && !/github-delivery:review-authority/i.test(body)) {
+  const signed = /<!--\s*github-delivery:review-authority\b/i.test(body);
+  if (!policy.enforceProvenance && authorityVerifier === undefined && !signed) {
     const marker = parseFullReviewMarker(body);
     const number = bullets.pr?.match(/^`?#(\d+)\b/)?.[1];
     if (!id || marker?.runId !== entry.runId || marker?.head !== head || Number(number) !== pr
-      || !/\r?\n\r?\n<!-- github-delivery:idempotency [0-9a-f]{64} -->\s*$/i.test(body)) {
+      || !/^##[ \t]+\[GD\][ \t]+Verdict:[ \t]*approve-comment[ \t]*\r?\n/i.test(body.trimStart())) {
       throw new Error("merge_review_publication_invalid");
     }
     return null;
@@ -44,7 +45,7 @@ function reviewAuthority(entry, { policy, authorityVerifier, env, readFile, repo
 
 export function mergeReviewEvidenceForSnapshot(
   snapshot = {},
-  { authorityVerifier = undefined, env = process.env, readFile = undefined } = {},
+  { authorityVerifier = undefined, env = process.env, readFile = undefined, config = undefined } = {},
 ) {
   const head = String(snapshot?.headOid || "").toLowerCase();
   if (!head) throw new Error("merge_review_head_missing");
@@ -65,7 +66,7 @@ export function mergeReviewEvidenceForSnapshot(
     throw new Error("merge_review_evidence_missing: no completed same-head github-delivery verdict from the authenticated actor");
   }
 
-  const policy = verdictAuthorityPolicy({ env });
+  const policy = verdictAuthorityPolicy({ env, config });
   const latest = completed.at(-1);
   if (latest.label !== "approve-comment") {
     throw new Error(`merge_review_not_approved:${latest.label || "missing"}`);
