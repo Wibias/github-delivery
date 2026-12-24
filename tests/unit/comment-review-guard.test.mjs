@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 import {
@@ -10,6 +11,8 @@ import {
   restoreCommentReviewSnapshot,
   verifyCommentReviewSnapshot,
 } from "../../scripts/comment-review-guard.mjs";
+
+const GUARD_SCRIPT = resolve(import.meta.dirname, "../../scripts/comment-review-guard.mjs");
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "gd-comment-review-"));
@@ -86,6 +89,40 @@ test("discard removes the private snapshot after the reviewer window", () => {
     assert.equal(result.discarded, true);
     assert.throws(() => readFileSync(snapshot), /ENOENT/);
   } finally {
+    rmSync(snapshot, { force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("CLI capture accepts a comment-review-scope object with { path, addedRanges } entries", () => {
+  const root = fixture();
+  const snapshot = snapshotFor(root);
+  const scopeFile = `${root}.scope.json`;
+  try {
+    writeFileSync(
+      scopeFile,
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: "github-delivery/comment-review-scope",
+        files: [
+          { path: "a.ts", addedRanges: [{ start: 1, end: 2 }] },
+          { path: "b.ts", addedRanges: [{ start: 1, end: 1 }] },
+        ],
+      }),
+      "utf8",
+    );
+    const result = spawnSync(
+      process.execPath,
+      [GUARD_SCRIPT, "capture", "--root", root, "--files", scopeFile, "--snapshot", snapshot],
+      { encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const captured = JSON.parse(result.stdout);
+    assert.equal(captured.fileCount, 2);
+    assert.deepEqual(captured.files, ["a.ts", "b.ts"]);
+    assert.equal(verifyCommentReviewSnapshot({ root, snapshotPath: snapshot }).unchanged, true);
+  } finally {
+    rmSync(scopeFile, { force: true });
     rmSync(snapshot, { force: true });
     rmSync(root, { recursive: true, force: true });
   }

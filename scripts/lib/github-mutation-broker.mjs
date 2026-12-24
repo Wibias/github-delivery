@@ -466,7 +466,7 @@ function verifyMergeBase({ request, runner }) {
 function verifyReviewThreadTarget({ request, runner }) {
   if (!REVIEW_THREAD_ACTIONS.has(request.action)) return null;
   const threadId = graphqlCliField(required(request.threadId, "thread_id"), "thread_id");
-  const query = `query($id:ID!){node(id:$id){... on PullRequestReviewThread{id isResolved repository{nameWithOwner} pullRequest{number headRefOid} comments(first:1){nodes{author{login}}}}}}`;
+  const query = `query($id:ID!){node(id:$id){... on PullRequestReviewThread{id isResolved repository{nameWithOwner} pullRequest{number headRefOid} comments(first:1){nodes{author{__typename login}}}}}}`;
   const payload = parseJson(
     runOrThrow(runner, [
       "gh",
@@ -498,8 +498,15 @@ function verifyReviewThreadTarget({ request, runner }) {
   if (String(head).toLowerCase() !== String(request.expectedHead).toLowerCase()) {
     throw new Error("review_thread_target_mismatch:head");
   }
-  const author = thread.comments?.nodes?.[0]?.author?.login || null;
-  if (request.action === "resolve_bot_thread" && !BOT_LOGIN_RE.test(String(author || ""))) {
+  const authorNode = thread.comments?.nodes?.[0]?.author || null;
+  const author = authorNode?.login || null;
+  const isBotActor =
+    authorNode?.__typename === "Bot" ||
+    BOT_LOGIN_RE.test(String(author || "")) ||
+    ["coderabbitai", "chatgpt-codex-connector", "github-actions", "github-advanced-security", "dependabot"].includes(
+      String(author || "").toLowerCase(),
+    );
+  if (request.action === "resolve_bot_thread" && !isBotActor) {
     throw new Error("resolve_bot_thread_target_not_bot");
   }
   return {
