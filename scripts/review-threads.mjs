@@ -27,15 +27,23 @@ const usage =
 
 const BOT_LOGIN_RE = /\[bot\]$/i;
 const KNOWN_BOT_LOGINS = new Set([
+  "coderabbitai",
   "coderabbitai[bot]",
+  "chatgpt-codex-connector",
   "chatgpt-codex-connector[bot]",
+  "github-actions",
   "github-actions[bot]",
+  "github-advanced-security",
+  "github-advanced-security[bot]",
+  "dependabot",
+  "dependabot[bot]",
   "codex[bot]",
 ]);
 
 export function isBotLogin(login) {
   if (!login) return false;
-  return BOT_LOGIN_RE.test(login) || KNOWN_BOT_LOGINS.has(login);
+  const normalized = String(login).toLowerCase();
+  return BOT_LOGIN_RE.test(normalized) || KNOWN_BOT_LOGINS.has(normalized);
 }
 
 function captureSnapshot(args) {

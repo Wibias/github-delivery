@@ -424,15 +424,73 @@ test("successful thread resolution verifies the same exact thread postcondition"
   );
 });
 
-test("isBotLogin recognizes bot logins and rejects humans", () => {
+test("isBotLogin recognizes bot logins including GraphQL app logins without [bot] and rejects humans", () => {
   assert.equal(isBotLogin("coderabbitai[bot]"), true);
+  assert.equal(isBotLogin("coderabbitai"), true);
   assert.equal(isBotLogin("chatgpt-codex-connector[bot]"), true);
   assert.equal(isBotLogin("github-actions[bot]"), true);
+  assert.equal(isBotLogin("github-advanced-security"), true);
+  assert.equal(isBotLogin("github-advanced-security[bot]"), true);
+  assert.equal(isBotLogin("dependabot"), true);
   assert.equal(isBotLogin("some-agent[bot]"), true);
   assert.equal(isBotLogin("DevMello"), false);
   assert.equal(isBotLogin("Wibias"), false);
   assert.equal(isBotLogin(null), false);
   assert.equal(isBotLogin(""), false);
+});
+
+test("resolve_bot_thread accepts GraphQL Bot actors whose login omits [bot]", () => {
+  let threadReads = 0;
+  const result = executeMutationRequest({
+    request: resolveRequest({
+      action: "resolve_bot_thread",
+      mutationMode: "review",
+      explicitInstruction: false,
+    }),
+    execute: true,
+    runner: (command, args) => {
+      assert.equal(command, "gh");
+      if (args[0] === "pr" && args[1] === "view") {
+        return {
+          status: 0,
+          stdout: "abcdef1234567890\n",
+          stderr: "",
+        };
+      }
+      if (args[0] === "api" && args[1] === "graphql") {
+        const query = args.find((arg) => String(arg).startsWith("query=")) || "";
+        if (query.includes("resolveReviewThread")) {
+          return {
+            status: 0,
+            stdout: JSON.stringify({
+              data: { resolveReviewThread: { thread: { id: "PRRT_target", isResolved: true } } },
+            }),
+            stderr: "",
+          };
+        }
+        threadReads += 1;
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            data: {
+              node: {
+                id: "PRRT_target",
+                isResolved: threadReads > 1,
+                repository: { nameWithOwner: "acme/widgets" },
+                pullRequest: { number: 32, headRefOid: "abcdef1234567890" },
+                comments: { nodes: [{ author: { __typename: "Bot", login: "github-advanced-security" } }] },
+              },
+            },
+          }),
+          stderr: "",
+        };
+      }
+      throw new Error(`unexpected command: ${command} ${args.join(" ")}`);
+    },
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.threadTarget.author, "github-advanced-security");
+  assert.equal(result.verification.isResolved, true);
 });
 
 test("read-only full review cannot mutate review threads", () => {

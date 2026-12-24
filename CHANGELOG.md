@@ -4,6 +4,17 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-24
+
+### Fixed
+
+- Bot review thread detection now recognizes GitHub App actors whose GraphQL login omits the `[bot]` suffix (such as `github-advanced-security`). `review-threads.mjs --resolve-bot` and `verifyReviewThreadTarget` check `author.__typename === "Bot"` alongside known bot logins while keeping human-thread and mutation-policy fail-closed boundaries unchanged.
+- `comment-review-guard.mjs capture --files` now accepts the `scope.json` object produced by `comment-review-scope.mjs` (`{ files: [{ path, addedRanges }] }`) directly, matching `references/no-comments.md`.
+
+### Changed
+
+- Updated pinned `github/codeql-action` workflow references.
+
 ## [1.13.0] - 2026-12-20
 
 ### Added

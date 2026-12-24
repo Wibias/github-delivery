@@ -232,9 +232,19 @@ export function discardCommentReviewSnapshot({ snapshotPath } = {}) {
 
 function readFilesList(path) {
   const parsed = JSON.parse(readFileSync(resolve(path), "utf8"));
-  const files = Array.isArray(parsed) ? parsed : parsed?.files;
-  if (!Array.isArray(files) || !files.every((item) => typeof item === "string")) {
+  const raw = Array.isArray(parsed) ? parsed : parsed?.files;
+  if (!Array.isArray(raw)) {
     throw new Error("comment_review_scope_file_list_invalid");
+  }
+  const files = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      files.push(item);
+    } else if (item && typeof item === "object" && typeof item.path === "string") {
+      files.push(item.path);
+    } else {
+      throw new Error("comment_review_scope_file_list_invalid");
+    }
   }
   return files;
 }
