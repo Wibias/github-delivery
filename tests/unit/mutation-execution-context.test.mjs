@@ -277,12 +277,12 @@ test("push preflight binds the named remote to the authorized GitHub repository 
       if (command === "git" && args[0] === "remote") {
         return { status: 0, stdout: "git@github.com:Wibias/github-delivery.git\n", stderr: "" };
       }
-      if (command === "gh" && args[0] === "repo") {
+      if (command === "gh" && args[0] === "api" && args[1] === "repos/Wibias/github-delivery") {
         return {
           status: 0,
           stdout: JSON.stringify({
-            url: "https://github.com/Wibias/github-delivery",
-            sshUrl: "git@github.com:Wibias/github-delivery.git",
+            full_name: "Wibias/github-delivery", html_url: "https://github.com/Wibias/github-delivery",
+            ssh_url: "git@github.com:Wibias/github-delivery.git",
           }),
           stderr: "",
         };
@@ -298,7 +298,7 @@ test("push preflight binds the named remote to the authorized GitHub repository 
   });
   assert.equal(result.expectedRemoteTip, "a".repeat(40));
   assert.equal(result.newTip, "b".repeat(40));
-  assert.ok(calls.some((row) => row[0] === "gh" && row[1] === "repo"));
+  assert.ok(calls.some((row) => row[0] === "gh" && row[1] === "api" && row[2] === "repos/Wibias/github-delivery"));
 });
 
 test("push preflight rejects a remote that resolves to another repository", () => {
@@ -310,12 +310,12 @@ test("push preflight rejects a remote that resolves to another repository", () =
         if (command === "git" && args[0] === "remote") {
           return { status: 0, stdout: "git@github.com:attacker/other.git\n", stderr: "" };
         }
-        if (command === "gh" && args[0] === "repo") {
+        if (command === "gh" && args[0] === "api" && args[1] === "repos/Wibias/github-delivery") {
           return {
             status: 0,
             stdout: JSON.stringify({
-              url: "https://github.com/Wibias/github-delivery",
-              sshUrl: "git@github.com:Wibias/github-delivery.git",
+              full_name: "Wibias/github-delivery", html_url: "https://github.com/Wibias/github-delivery",
+              ssh_url: "git@github.com:Wibias/github-delivery.git",
             }),
             stderr: "",
           };
@@ -337,6 +337,19 @@ test("create_pr lifecycle command is broker-shaped rather than an ad-hoc shell s
     body: "Body",
     draft: true,
   });
-  assert.deepEqual(command.slice(0, 6), ["gh", "pr", "create", "--repo", "Wibias/github-delivery", "--base"]);
-  assert.ok(command.includes("--draft"));
+  assert.deepEqual(command.slice(0, 6), ["gh", "api", "repos/Wibias/github-delivery/pulls", "--method", "POST", "--raw-field"]);
+  assert.ok(command.includes("draft=true"));
+});
+
+
+test("REST repository identity rejects separately configured foreign push URL and ambiguous URLs", () => {
+  const url = "https://github.com/Wibias/github-delivery.git";
+  for (const pushUrl of ["https://github.com/other/foreign.git", `${url}\n${url}`, "https://github.com:8443/Wibias/github-delivery", "ext://github.com/Wibias/github-delivery", "https://user@github.com/Wibias/github-delivery", "https://github.com/Wibias/github-delivery?x=1", "https://github.com/Wibias/github-delivery#x", "ssh://other@github.com/Wibias/github-delivery", "ssh://git@github.com:2222/Wibias/github-delivery", "other@github.com:Wibias/github-delivery.git", "https://github.com/Wibias/../Wibias/github-delivery"]) {
+    assert.throws(() => preflightLifecycleMutation({ request: pushRequest(), runner(command, args) {
+      if (command === "git" && args[0] === "remote") return { status: 0, stdout: args.includes("--push") ? pushUrl : url };
+      if (command === "git" && args[0] === "check-ref-format") return { status: 0, stdout: "" };
+      if (command === "gh" && args[0] === "api") return { status: 0, stdout: JSON.stringify({ full_name: "Wibias/github-delivery", html_url: url, ssh_url: "git@github.com:Wibias/github-delivery.git" }) };
+      throw Error("unexpected command");
+    }}), /push_remote_repo_mismatch/);
+  }
 });

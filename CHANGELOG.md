@@ -4,6 +4,13 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-29
+
+### Fixed
+
+- Exact brokered branch pushes and draft PR creation now use official REST repository identity, create, and paginated readback endpoints rather than GraphQL-backed GitHub CLI subcommands. The broker binds both fetch and push remote URLs to the authorized repository, verifies the live PR head/base/draft and body, and requires the authenticated REST actor before creating a PR and again when matching the idempotency receipt.
+- Bootstrap recognizes actual authenticated REST actor access independently of local GitHub CLI login status, including a supported GitHub proxy. This does not bypass release attestations, protected authorization, or exact pre-open evidence. GraphQL-only review/merge operations remain unavailable on REST-only hosts.
+
 ## [1.14.0] - 2026-12-29
 
 ### Added

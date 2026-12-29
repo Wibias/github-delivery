@@ -10,6 +10,7 @@ import { authorizeMutation } from "./mutation-policy.mjs";
 import { createFileRewriteBaselineStore } from "./rewrite-baseline-store.mjs";
 import {
   lifecycleCommandFor,
+  readExactCreatedPull,
   preflightLifecycleMutation,
   validateLifecycleMutation,
   verifyLifecycleMutation,
@@ -212,24 +213,15 @@ function parsePages(output) {
 }
 
 function lookupPath(request) {
-  if (request.action === "create_pr") {
-    const repo = String(required(request.repo, "repo")).trim();
-    const head = String(request.head || "").trim();
-    if (!head) throw new Error("create_pr_head_required");
-    const owner = repo.split("/")[0];
-    const headFilter = head.includes(":") ? head : `${owner}:${head}`;
-    // REST requires a user/org-qualified `head` filter. Keep the idempotency
-    // scan bounded to the intended branch rather than enumerating every pull.
-    return `repos/${repo}/pulls?state=all&per_page=100&head=${encodeURIComponent(headFilter)}`;
-  }
   if (request.action === "create_issue") {
     return `repos/${request.repo}/issues?state=all&per_page=100`;
   }
   return null;
 }
 
-function findExistingCreate({ request, runner }) {
+function findExistingCreate({ request, runner, expectedActor = null }) {
   if (!IDEMPOTENT_CREATES.has(request.action)) return null;
+  if (request.action === "create_pr") return readExactCreatedPull({ request, runner, expectedActor });
   const marker = String(required(request.idempotencyMarker, "idempotency_marker"));
   const rows = parsePages(
     runOrThrow(runner, ["gh", "api", lookupPath(request), "--paginate", "--slurp"]),
@@ -237,6 +229,9 @@ function findExistingCreate({ request, runner }) {
   const candidates = markerCandidates(rows, marker);
   if (!candidates.length) return null;
   const actorLogin = readAuthenticatedActor(runner);
+  if (expectedActor && actorLogin.toLowerCase() !== expectedActor.toLowerCase()) {
+    throw new Error("create_pr_authenticated_actor_changed");
+  }
   const row = candidates.find((entry) =>
     exactIdempotencyRecordMatches({ record: entry, request, actorLogin }),
   );
@@ -337,21 +332,11 @@ export function executeLifecycleMutationRequest({
       ? verifyPublishedHead({ request: plan.request, runner })
       : null;
 
-  // Recover an exact same-actor/idempotency create before broader publication
-  // preflights. Otherwise an already-created PR would be rejected as a generic
-  // exact-head duplicate before its durable receipt can converge the retry.
-  const existingMutation = findExistingCreate({ request: plan.request, runner });
+  // Observe the actor before lookup or mutation. Recover only the very same
+  // canonical open record, including the published head when specified.
+  const expectedActor = plan.action === "create_pr" ? readAuthenticatedActor(runner) : null;
+  const existingMutation = findExistingCreate({ request: plan.request, runner, expectedActor });
   if (existingMutation) {
-    const existingVerification = plan.request.publishedHead
-      ? {
-          ...existingMutation,
-          ...verifyLifecycleMutation({
-            request: plan.request,
-            runner,
-            baselineStore: store,
-          }),
-        }
-      : existingMutation;
     return {
       ...plan,
       executed: false,
@@ -361,7 +346,7 @@ export function executeLifecycleMutationRequest({
       preflight: null,
       existingMutation,
       stdout: "",
-      verification: existingVerification,
+      verification: existingMutation,
     };
   }
 
@@ -425,10 +410,10 @@ export function executeLifecycleMutationRequest({
     }
   } else {
     stdout = runOrThrow(runner, plan.command);
-    verification = verifyLifecycleMutation({ request: plan.request, runner, baselineStore: store });
+    verification = verifyLifecycleMutation({ request: plan.request, runner, baselineStore: store, expectedActor });
   }
-  if (IDEMPOTENT_CREATES.has(plan.action)) {
-    verification = findExistingCreate({ request: plan.request, runner });
+  if (plan.action === "create_issue") {
+    verification = findExistingCreate({ request: plan.request, runner, expectedActor });
     if (!verification) throw new Error(`${plan.action}_verification_failed:idempotency_receipt_mismatch`);
   }
   return {

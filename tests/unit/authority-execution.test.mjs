@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { makeRedemptionRunner } from "../../scripts/lib/authority-execution.mjs";
+import { lifecycleCommandFor } from "../../scripts/lib/lifecycle-mutations.mjs";
+import { makeGitHubBodyTransportRunner } from "../../scripts/lib/github-body-transport.mjs";
 
 const plannedCommand = ["gh", "pr", "merge", "32", "--repo", "acme/widgets", "--merge"];
 const authority = {
@@ -64,4 +66,29 @@ test("failed redemption prevents the GitHub mutation process from spawning", () 
     /already consumed/,
   );
   assert.equal(spawned, false);
+});
+
+
+test("same-repo REST draft transport is read-only before one-use redemption and body travels on stdin", () => {
+  const body = "## Summary\n\n- @literal text";
+  const command = lifecycleCommandFor({ action: "create_pr", repo: "acme/widgets", base: "main", head: "feature/safe", title: "Draft", body, draft: true });
+  const events = [];
+  const run = makeGitHubBodyTransportRunner((exe,args,options) => {
+    if (args.includes("POST")) {
+      events.push("write");
+      assert.deepEqual(args, ["api", "repos/acme/widgets/pulls", "--method", "POST", "--jq", ".html_url", "--input", "-"]);
+      assert.deepEqual(JSON.parse(options.input), { title: "Draft", head: "feature/safe", base: "main", body, draft: true });
+    } else events.push("read");
+    return { status: 0, stdout: "{}" };
+  });
+  const execution = makeRedemptionRunner({ plannedCommand: command, authority, authorityGrant: "gd1.payload.signature", runner: run,
+    redeemer() { events.push("redeem"); return { status: "consumed", nonce: "gnt_test", consumedAt: 123 }; } });
+  execution.runner("gh", ["api", "user", "--jq", ".login"]);
+  execution.runner("gh", ["api", "repos/acme/widgets", "--method", "GET"]);
+  assert.deepEqual(events, ["read", "read"]);
+  execution.runner(command[0], command.slice(1));
+  assert.deepEqual(events, ["read", "read", "redeem", "write"]);
+  const denied = makeRedemptionRunner({ plannedCommand: command, authority, authorityGrant: "gd1.payload.signature",
+    redeemer() { throw Error("already consumed"); }, runner() { throw Error("unexpected write"); } });
+  assert.throws(() => denied.runner(command[0], command.slice(1)), /already consumed/);
 });

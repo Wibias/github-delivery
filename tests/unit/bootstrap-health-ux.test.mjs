@@ -21,7 +21,7 @@ function writableBuffer() {
 function healthySpawn(program, args) {
   if (program === "git") return { status: 0, stdout: "git version 2.55.0\n", stderr: "" };
   if (program === "gh" && args[0] === "--version") return { status: 0, stdout: "gh version 2.97.0\n", stderr: "" };
-  if (program === "gh" && args[0] === "auth") return { status: 0, stdout: "logged in", stderr: "" };
+  if (program === "gh" && args[0] === "api" && args[1] === "user") return { status: 0, stdout: "octocat\n", stderr: "" };
   return { status: 1, stdout: "", stderr: "unexpected" };
 }
 

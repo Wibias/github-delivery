@@ -36,6 +36,21 @@ function runProbe(spawn, program, args) {
   }
 }
 
+function probeAuthenticatedActor(spawn) {
+  try {
+    const result = spawn("gh", ["api", "user", "--method", "GET", "--jq", ".login"], {
+      encoding: "utf8", windowsHide: true, shell: false,
+    });
+    const login = String(result?.stdout || "").trim();
+    if (result?.status === 0 && !result?.error && /^[a-z0-9][a-z0-9_-]{0,127}(?:\[bot\])?$/i.test(login)) {
+      return { ok: true, detail: `authenticated GitHub actor: ${login}` };
+    }
+    return { ok: false, detail: "GitHub REST authenticated actor unavailable" };
+  } catch {
+    return { ok: false, detail: "GitHub REST authenticated actor unavailable" };
+  }
+}
+
 function parseInstalledManifest(raw) {
   let manifest;
   try {
@@ -172,7 +187,7 @@ export function checkBootstrapEnvironment({
   const git = runProbe(spawn, "git", ["--version"]);
   const gh = runProbe(spawn, "gh", ["--version"]);
   const ghAuth = gh.ok
-    ? runProbe(spawn, "gh", ["auth", "status"])
+    ? probeAuthenticatedActor(spawn)
     : { ok: false, detail: "gh unavailable" };
 
   return {
