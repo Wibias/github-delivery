@@ -40,38 +40,63 @@ function ghJson(args) {
   }
 }
 
+function validRepo(value) {
+  return typeof value === "string" && /^[\w-]+\/[\w.-]+$/.test(value) &&
+    ![".", ".."].includes(value.split("/")[1]);
+}
+
 function detectRepo(repo) {
-  if (repo) return repo;
-  const ghDetected = ghJson(["repo", "view", "--json", "nameWithOwner"]);
-  if (ghDetected?.nameWithOwner) return ghDetected.nameWithOwner;
+  if (repo) return validRepo(repo) ? repo : null;
   const gitUrl = boundedSpawnSync(
     "git",
-    ["config", "--get", "remote.origin.url"],
+    ["remote", "get-url", "--all", "origin"],
     { encoding: "utf8" },
   );
+  if (gitUrl.status !== 0) return null;
   const url = String(gitUrl.stdout || "").trim();
-  const match = url.match(
-    /(?:https?:\/\/|git@)?(?:[^/\s]+@)?github\.com[/:]([^/\s]+)\/([^/\s]+?)(?:\.git)?$/i,
-  );
-  return match ? `${match[1]}/${match[2]}` : null;
+  if (/[\r\n]/.test(url)) return null;
+  const match = /^(?:https:\/\/github\.com(?::443)?\/|ssh:\/\/git@github\.com(?::22)?\/|git@github\.com:)([\w-]+\/[\w.-]+)$/i.exec(url);
+  const detected = match?.[1].replace(/\.git$/i, "");
+  return validRepo(detected) ? detected : null;
+}
+
+function validActor(actor) {
+  return typeof actor?.login === "string" &&
+    /^[a-z0-9][a-z0-9_-]{0,127}(?:\[bot\])?$/i.test(actor.login);
+}
+
+function sameRepo(observed, expected) {
+  return validRepo(observed) && validRepo(expected) &&
+    observed.toLowerCase() === expected.toLowerCase();
+}
+
+function reviewThreadsReadable(repo) {
+  const [owner, name] = repo.split("/");
+  const query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner pullRequests(first:1){nodes{reviewThreads(first:1){totalCount}}}}}";
+  const result = ghJson(["api", "graphql", "-f", `query=${query}`, "-F", `owner=${owner}`, "-F", `name=${name}`]);
+  const repository = result?.data?.repository;
+  const nodes = repository?.pullRequests?.nodes;
+  return !result?.errors && sameRepo(repository?.nameWithOwner, repo) &&
+    Array.isArray(nodes) && nodes.length > 0 &&
+    nodes.every(node => Number.isSafeInteger(node?.reviewThreads?.totalCount) && node.reviewThreads.totalCount >= 0);
 }
 
 function liveInput(repo) {
   const gh = commandAvailable("gh");
-  const ghAuthenticated =
-    gh && boundedSpawnSync("gh", ["auth", "status"], { encoding: "utf8" }).status === 0;
+  const actor = gh ? ghJson(["api", "user", "--method", "GET"]) : null;
+  const ghAuthenticated = gh && validActor(actor);
   const resolvedRepo = ghAuthenticated ? detectRepo(repo) : repo || null;
-  const repoData =
-    resolvedRepo && ghAuthenticated
-      ? ghJson([
-          "repo",
-          "view",
-          resolvedRepo,
-          "--json",
-          "nameWithOwner,viewerPermission",
-        ])
-      : null;
-  const permission = String(repoData?.viewerPermission || "").toUpperCase();
+  const repoData = resolvedRepo && ghAuthenticated
+    ? ghJson(["api", `repos/${resolvedRepo}`, "--method", "GET"])
+    : null;
+  const repoReadableViaGh = sameRepo(repoData?.full_name, resolvedRepo);
+  const headWritableViaGh = repoReadableViaGh &&
+    repoData?.permissions?.push === true && repoData.archived === false && repoData.disabled === false;
+  const rulesets = repoReadableViaGh
+    ? ghJson(["api", `repos/${resolvedRepo}/rulesets?per_page=1`, "--method", "GET"])
+    : null;
+  // GraphQL-only review access is independent of REST draft publication capability.
+  const reviewThreadsReadableViaGh = repoReadableViaGh && reviewThreadsReadable(resolvedRepo);
   const codexHome = resolve(process.env.CODEX_HOME || join(homedir(), ".codex"));
   return {
     host: process.env.SHIPPING_GITHUB_HOST || "unknown",
@@ -83,10 +108,10 @@ function liveInput(repo) {
       git: commandAvailable("git"),
       gh,
       ghAuthenticated,
-      repoReadableViaGh: Boolean(repoData),
-      headWritableViaGh: ["ADMIN", "MAINTAIN", "WRITE"].includes(permission),
-      rulesetsReadableViaGh: repoData ? true : false,
-      reviewThreadsReadableViaGh: repoData ? true : false,
+      repoReadableViaGh,
+      headWritableViaGh,
+      rulesetsReadableViaGh: Array.isArray(rulesets) && rulesets.every(rule => Number.isSafeInteger(rule?.id) && rule.id > 0),
+      reviewThreadsReadableViaGh,
     },
     declarations: {
       connectorRead: parseBoolean(process.env.SHIPPING_GITHUB_CONNECTOR_READ),
@@ -118,7 +143,7 @@ function parseArgs(argv) {
     const value = argv[index];
     if (value === "--repo") {
       repo = argv[++index];
-      if (!repo) throw new Error("--repo requires OWNER/REPO");
+      if (!validRepo(repo)) throw new Error("--repo requires OWNER/REPO");
     } else if (value === "--input") {
       input = argv[++index];
       if (!input) throw new Error("--input requires a file path");

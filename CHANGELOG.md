@@ -4,6 +4,12 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.14.3] - 2026-12-29
+
+### Fixed
+
+- Runtime discovery recognizes authenticated GitHub REST actor and exact repository identity with explicit push permission, even on a hosted CLI proxy without local login status or GraphQL repository lookup support. Optional ruleset and review-thread reads remain independently probed; discovery grants no write authorization or protected capability.
+
 ## [1.14.2] - 2026-12-29
 
 ### Fixed
