@@ -6,7 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep, win32 as win32Path } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { callAuthorityHostSync } from "./authority-host-client.mjs";
+import { callAuthorityHostSync, linuxAuthorityPathsAvailable, LINUX_AUTHORITY_SOCKET, LINUX_AUTHORITY_TRUST_STORE } from "./authority-host-client.mjs";
 import { authorityInstallLockPath, withExclusiveInstallLock } from "./install-lock.mjs";
 import { acquireVerifiedAuthorityHostPayload } from "./authority-host-release.mjs";
 import { createGitHubReleaseClient } from "./release-self-update.mjs";
@@ -62,6 +62,26 @@ export function readInstalledAuthorityHost({
   exists = existsSync,
   readFile = readFileSync,
 } = {}) {
+  if (platform === "linux" && process.platform === "linux") {
+    // External authority is never installed or updated by the skill. Only a
+    // kernel-authenticated, ready host counts as available.
+    let ready = false;
+    if (linuxAuthorityPathsAvailable()) {
+      try {
+        const status = callAuthorityHostSync({ method: "status", timeoutMs: 5_000 });
+        const trust = JSON.parse(readFileSync(LINUX_AUTHORITY_TRUST_STORE, "utf8"));
+        ready = status?.status === "ready" && status?.protocol === "github-delivery-authority/1" &&
+          trust.schemaVersion === 1 && Array.isArray(trust.keys) &&
+          trust.keys.some(key => typeof key.publicKey === "string" && key.publicKey &&
+            key.kid === status.key?.kid && key.alg === status.key?.alg &&
+            (key.status === "active" || key.status === "retiring"));
+      }
+      catch { /* fail closed */ }
+    }
+    return { supported: ready, configured: ready, installed: ready, external: true,
+      legacy: false, root: null, version: null, sourceCommit: null,
+      ...(ready ? { endpoint: LINUX_AUTHORITY_SOCKET } : {}) };
+  }
   const root = authorityHostInstallRoot({ platform, env, home });
   if (!root) return { supported: false, configured: false, installed: false, legacy: false, root: null, version: null, sourceCommit: null };
   const recordPath = win32Path.join(root, "authority-host-install.json");
@@ -460,6 +480,9 @@ export async function reconcileStableAuthorityHost({
   const installed = readInstalled({ platform, env, home });
   const config = readConfig({ platform, env, home });
   const mode = resolveAuthorityMode({ config: config.config, env });
+  if (installed.external && installed.installed) {
+    return { action: "external_provider", required: false, changed: false, installed, mode };
+  }
   if (!installed.supported) {
     return {
       action: "unsupported",

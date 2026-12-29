@@ -1,6 +1,6 @@
 {
   "name": "github-delivery",
-  "version": "1.13.1",
+  "version": "1.14.0",
   "description": "Guided installer and safety tooling for GitHub Delivery workflows",
   "type": "module",
   "engines": {

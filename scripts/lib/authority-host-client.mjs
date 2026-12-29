@@ -2,10 +2,13 @@ import {
   closeSync,
   constants as fsConstants,
   openSync,
+  lstatSync,
+  realpathSync,
   readSync,
   writeSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
 
 export const AUTHORITY_PROTOCOL = "github-delivery-authority/1";
 export const DEFAULT_AUTHORITY_PIPE = "github-delivery-authority-v1";
@@ -16,6 +19,87 @@ const DEFAULT_BUSY_RETRY_BASE_MS = 250;
 const MAX_BUSY_RETRY_DELAY_MS = 2_000;
 const PIPE_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const sleepArray = new Int32Array(new SharedArrayBuffer(4));
+
+// The Linux endpoint is an administrator-provisioned transport to an
+// independent approval service, not a local agent-controlled signer.
+export const LINUX_AUTHORITY_SOCKET = "/run/github-delivery-authority/authority.sock";
+export const LINUX_AUTHORITY_TRUST_STORE = "/run/github-delivery-authority/trust-store.json";
+
+function rootOwnedPath(path, kind) {
+  const components = path.split("/").filter(Boolean);
+  let current = "";
+  for (let index = 0; index < components.length; index += 1) {
+    current += `/${components[index]}`;
+    const entry = lstatSync(current);
+    const last = index === components.length - 1;
+    if (entry.uid !== 0 || entry.isSymbolicLink() ||
+        (!last && (!entry.isDirectory() || (entry.mode & 0o022) !== 0)) ||
+        (last && kind === "file" && (!entry.isFile() || (entry.mode & 0o022) !== 0)) ||
+        (last && kind === "socket" && (!entry.isSocket() || (entry.mode & 0o007) !== 0))) {
+      throw new Error("authority_linux_endpoint_untrusted");
+    }
+  }
+}
+
+export function linuxAuthorityPathsAvailable() {
+  if (process.platform !== "linux" || process.getuid?.() === 0) return false;
+  try {
+    rootOwnedPath(LINUX_AUTHORITY_SOCKET, "socket");
+    rootOwnedPath(LINUX_AUTHORITY_TRUST_STORE, "file");
+    return true;
+  } catch { return false; }
+}
+
+// Python's standard-library SO_PEERCRED authenticates the connected kernel
+// endpoint. The argv contains no secrets; the bounded frame travels on stdin.
+const LINUX_SOCKET_HELPER = String.raw`import socket,struct,sys,os
+MAX = 256 * 1024
+try:
+    if os.getuid() == 0 or os.geteuid() == 0:
+        raise ValueError()
+    timeout = int(sys.argv[1]) / 1000
+    data = sys.stdin.buffer.read(MAX + 5)
+    if len(data) < 4 or len(data) > MAX + 4:
+        raise ValueError()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(timeout)
+        conn.connect("/run/github-delivery-authority/authority.sock")
+        _, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+        if uid != 0:
+            sys.exit(3)
+        conn.sendall(data)
+        def exact(n):
+            value = bytearray()
+            while len(value) < n:
+                part = conn.recv(n - len(value))
+                if not part: raise ValueError()
+                value.extend(part)
+            return bytes(value)
+        header = exact(4)
+        length = struct.unpack("<I", header)[0]
+        if not 0 < length <= MAX:
+            raise ValueError()
+        sys.stdout.buffer.write(header + exact(length))
+except (OSError, ValueError, struct.error):
+    sys.exit(2)
+`;
+
+function linuxAuthorityFrame(outgoing, timeoutMs, pipeName) {
+  if (pipeName !== DEFAULT_AUTHORITY_PIPE) throw new Error("authority_linux_endpoint_override_forbidden");
+  if (!linuxAuthorityPathsAvailable()) throw new Error("authority_linux_provider_required");
+  // Refuse an agent-controlled helper binary, search path, Python environment,
+  // or loader injection. No credential/config inheritance is needed.
+  const python = realpathSync("/usr/bin/python3");
+  rootOwnedPath(python, "file");
+  const result = spawnSync(python, ["-I", "-S", "-c", LINUX_SOCKET_HELPER, String(Math.floor(timeoutMs))], {
+    input: outgoing, timeout: Math.floor(timeoutMs), maxBuffer: MAX_AUTHORITY_FRAME_BYTES + 4,
+    env: { PATH: "/usr/bin:/bin", LANG: "C" },
+    cwd: "/", stdio: ["pipe", "pipe", "pipe"],
+  });
+  if (result.status === 3) throw new Error("authority_linux_peer_untrusted");
+  if (result.error || result.status !== 0) throw new Error("authority_linux_host_unavailable");
+  return decodeAuthorityFrame(result.stdout);
+}
 
 function sleepSync(milliseconds) {
   Atomics.wait(sleepArray, 0, 0, milliseconds);
@@ -104,7 +188,7 @@ export function callAuthorityHostSync({
   timeoutMs = 5_000,
   id = randomUUID(),
 } = {}) {
-  if (process.platform !== "win32") throw new Error("authority_host_windows_only");
+  if (!["win32", "linux"].includes(process.platform)) throw new Error("authority_host_platform_unsupported");
   if (typeof method !== "string" || !method) throw new Error("authority_method_required");
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error("authority_timeout_invalid");
 
@@ -115,30 +199,35 @@ export function callAuthorityHostSync({
     params,
   };
   const outgoing = encodeAuthorityFrame(request);
-  const fd = openPipeWithRetry(authorityPipePath(pipeName), Math.floor(timeoutMs));
-  try {
-    writeAll(fd, outgoing);
-    const header = readExact(fd, 4);
-    const responseLength = header.readUInt32LE(0);
-    if (responseLength === 0 || responseLength > MAX_AUTHORITY_FRAME_BYTES) {
-      throw new Error("authority_frame_too_large");
+  let response;
+  if (process.platform === "linux") {
+    response = linuxAuthorityFrame(outgoing, timeoutMs, pipeName);
+  } else {
+    const fd = openPipeWithRetry(authorityPipePath(pipeName), Math.floor(timeoutMs));
+    try {
+      writeAll(fd, outgoing);
+      const header = readExact(fd, 4);
+      const responseLength = header.readUInt32LE(0);
+      if (responseLength === 0 || responseLength > MAX_AUTHORITY_FRAME_BYTES) {
+        throw new Error("authority_frame_too_large");
+      }
+      const body = readExact(fd, responseLength);
+      const frame = Buffer.concat([header, body]);
+      response = decodeAuthorityFrame(frame);
+    } finally {
+      closeSync(fd);
     }
-    const body = readExact(fd, responseLength);
-    const frame = Buffer.concat([header, body]);
-    const response = decodeAuthorityFrame(frame);
-    if (response.protocol !== AUTHORITY_PROTOCOL) throw new Error("authority_protocol_mismatch");
-    if (response.id !== id) throw new Error("authority_response_id_mismatch");
-    if (response.ok !== true) {
-      const code = String(response.error?.code || "unknown").replace(/[^A-Za-z0-9_.-]/g, "_");
-      throw new Error(`authority_host_error:${code}`);
-    }
-    if (!response.result || typeof response.result !== "object" || Array.isArray(response.result)) {
-      throw new Error("authority_result_invalid");
-    }
-    return response.result;
-  } finally {
-    closeSync(fd);
   }
+  if (response.protocol !== AUTHORITY_PROTOCOL) throw new Error("authority_protocol_mismatch");
+  if (response.id !== id) throw new Error("authority_response_id_mismatch");
+  if (response.ok !== true) {
+    const code = String(response.error?.code || "unknown").replace(/[^A-Za-z0-9_.-]/g, "_");
+    throw new Error(`authority_host_error:${code}`);
+  }
+  if (!response.result || typeof response.result !== "object" || Array.isArray(response.result)) {
+    throw new Error("authority_result_invalid");
+  }
+  return response.result;
 }
 
 export function authorizeBatchSync(operations, options = {}) {
@@ -148,6 +237,7 @@ export function authorizeBatchSync(operations, options = {}) {
   const busyTimeoutMs = options.busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS;
   const attempt = () => callAuthorityHostSync({
     ...options,
+    ...(process.platform === "linux" && options.timeoutMs === undefined ? { timeoutMs: 120_000 } : {}),
     method: "authorizeBatch",
     params: { operations },
   });

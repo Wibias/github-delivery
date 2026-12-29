@@ -4,6 +4,17 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-29
+
+### Added
+
+- Linux clients can use an independently administered Unix-domain relay for protected branch pushes and draft PR creation. The existing Windows Hello / TPM Authority still grants and redeems the exact, single-use authorization. The relay checks kernel peer identity and bounds requests and responses; the Windows named-pipe transport is unchanged.
+- Linux protected publication requires a separately provisioned administrator-owned relay, restricted authenticated connection to the Windows Authority, and working human approval. The source support does not provision that service, copy signing keys or GitHub credentials, or enable unattended Antigravity publication.
+
+### Changed
+
+- Updated the pinned `actions/create-github-app-token` workflow reference to 3.5.0.
+
 ## [1.13.1] - 2026-12-24
 
 ### Fixed
