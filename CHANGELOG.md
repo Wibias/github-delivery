@@ -4,6 +4,12 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-29
+
+### Fixed
+
+- Route the Linux Authority IPC helper through the existing bounded subprocess policy instead of importing the raw launcher directly. Preserve framed binary IPC, trusted peer and endpoint checks, sanitized child environment, response bounds, and authority error handling while enforcing the shared hard process deadline.
+
 ## [1.14.1] - 2026-12-29
 
 ### Fixed

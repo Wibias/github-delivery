@@ -8,7 +8,7 @@ import {
   writeSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { boundedSpawnSync } from "./subprocess-policy.mjs";
 
 export const AUTHORITY_PROTOCOL = "github-delivery-authority/1";
 export const DEFAULT_AUTHORITY_PIPE = "github-delivery-authority-v1";
@@ -91,7 +91,7 @@ function linuxAuthorityFrame(outgoing, timeoutMs, pipeName) {
   // or loader injection. No credential/config inheritance is needed.
   const python = realpathSync("/usr/bin/python3");
   rootOwnedPath(python, "file");
-  const result = spawnSync(python, ["-I", "-S", "-c", LINUX_SOCKET_HELPER, String(Math.floor(timeoutMs))], {
+  const result = boundedSpawnSync(python, ["-I", "-S", "-c", LINUX_SOCKET_HELPER, String(Math.floor(timeoutMs))], {
     input: outgoing, timeout: Math.floor(timeoutMs), maxBuffer: MAX_AUTHORITY_FRAME_BYTES + 4,
     env: { PATH: "/usr/bin:/bin", LANG: "C" },
     cwd: "/", stdio: ["pipe", "pipe", "pipe"],

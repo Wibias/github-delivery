@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { encodeAuthorityFrame, decodeAuthorityFrame } from "../../scripts/lib/authority-host-client.mjs";
 
 import {
   boundedSpawnSync,
@@ -23,6 +24,23 @@ test("a stubborn child cannot outlive the bounded subprocess deadline", () => {
   assert.equal(result?.error?.code, "ETIMEDOUT");
   assert.match(String(result.stderr || ""), /subprocess_timeout/);
   assert.ok(elapsed < 5_000, `subprocess exceeded hard deadline budget: ${elapsed}ms`);
+});
+
+test("bounded Linux subprocess preserves binary authority frames, environment, exit and output bounds", { skip: process.platform !== "linux" }, () => {
+  const request = { protocol: "github-delivery-authority/1", id: "fixture", method: "status", params: {} };
+  const framed = encodeAuthorityFrame(request);
+  const options = { input: framed, timeout: 2_000, maxBuffer: 256 * 1024 + 4,
+    env: { PATH: "/usr/bin:/bin", LANG: "C" }, cwd: "/", stdio: ["pipe", "pipe", "pipe"] };
+  const echo = boundedSpawnSync(process.execPath, ["-e",
+    "if (process.cwd() !== '/' || process.env.LANG !== 'C' || process.env.PATH !== '/usr/bin:/bin') process.exit(9); process.stdin.pipe(process.stdout);"], options);
+  assert.equal(echo.status, 0, String(echo.stderr));
+  assert.ok(Buffer.isBuffer(echo.stdout));
+  assert.deepEqual(echo.stdout, framed);
+  assert.deepEqual(decodeAuthorityFrame(echo.stdout), request);
+  const rejected = boundedSpawnSync(process.execPath, ["-e", "process.exit(3)"], options);
+  assert.equal(rejected.status, 3);
+  const overflow = boundedSpawnSync(process.execPath, ["-e", "process.stdout.write(Buffer.alloc(300000))"], options);
+  assert.equal(overflow.error?.code, "ENOBUFS");
 });
 
 test("direct spawn rejects a reconstructed shell and copies argv off the caller array", () => {
@@ -71,6 +89,7 @@ test("remaining GitHub and Git helper entrypoints do not fall back to raw spawnS
     "scripts/ci-forensics.mjs",
     "scripts/cleanup-live-github-fixture.mjs",
     "scripts/github-authorize.mjs",
+    "scripts/lib/authority-host-client.mjs",
     "scripts/lib/authority-host-install.mjs",
     "scripts/lib/bootstrap-cli.mjs",
     "scripts/lib/release-self-update.mjs",
