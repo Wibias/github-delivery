@@ -614,3 +614,5 @@ The project intentionally fails closed rather than claiming unsupported coverage
 Some workflow directions were informed by public/open-source agent skills and GitHub automation patterns, including concepts from `OutThisLife/brooklyn-skills` and Git/versioning principles adapted from Addy Osmani's MIT-licensed `addyosmani/agent-skills`. Adapted ideas are rewritten around GitHub Delivery's own evidence, authority, routing, Git safety, and lifecycle contracts; relevant workflow files include provenance notes where appropriate.
 
 Licensed under the [MIT License](LICENSE).
+
+For externally administered Linux clients, see the [Linux authority transport](authority-host/linux/README.md). A separately authenticated and provisioned approval service is required; the client never creates its own authority.

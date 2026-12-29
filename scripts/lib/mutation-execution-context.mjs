@@ -8,6 +8,8 @@ import {
 import { makeRedemptionRunner } from "./authority-execution.mjs";
 import {
   DEFAULT_AUTHORITY_PIPE,
+  LINUX_AUTHORITY_TRUST_STORE,
+  linuxAuthorityPathsAvailable,
   makeAuthorityRedeemer,
 } from "./authority-host-client.mjs";
 import { classifyMergeOutcome, readMergeState } from "./merge-outcome.mjs";
@@ -31,6 +33,13 @@ export function authorityRuntimeEnvironment({
   exists = existsSync,
 } = {}) {
   const resolved = { ...env };
+  if (platform === "linux" && linuxAuthorityPathsAvailable()) {
+    // Never let an agent replace the independently administered trust store.
+    resolved.GITHUB_DELIVERY_AUTHORITY_PIPE = DEFAULT_AUTHORITY_PIPE;
+    resolved.GITHUB_DELIVERY_AUTHORITY_TRUST_STORE = LINUX_AUTHORITY_TRUST_STORE;
+    delete resolved.GITHUB_DELIVERY_AUTHORITY_PUBLIC_KEY;
+    return resolved;
+  }
   if (platform !== "win32") return resolved;
 
   if (!resolved.GITHUB_DELIVERY_AUTHORITY_PIPE) {

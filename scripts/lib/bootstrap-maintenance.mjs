@@ -141,10 +141,12 @@ export async function runBootstrapSetup({
   });
   const authorityUnavailable =
     authorityHost?.action === "unsupported" && authorityHost?.required === true;
-  const authorityStarted = authorityHost?.installed?.installed
+  const authorityStarted = authorityHost?.installed?.installed && !authorityHost?.installed?.external
     ? await startAuthority({ installed: authorityHost.installed })
     : { started: false, reason: authorityUnavailable ? "unsupported_platform" : "not_installed" };
-  output?.write?.(authorityStarted.started
+  output?.write?.(authorityHost?.installed?.external && authorityHost.installed.installed
+    ? "\nIndependent Linux authority provider is ready.\n"
+    : authorityStarted.started
     ? "\nWindows approval GUI is running in the notification area and Authority is ready.\n"
     : `\nWindows approval GUI not started (${authorityStarted.reason}).${authorityUnavailable ? "" : " Run: npx github-delivery start"}\n`);
   if (!authorityStarted.started && authorityStarted.diagnosticsPath) {
@@ -402,13 +404,14 @@ export async function runBootstrapDoctor({
     const authority = readAuthority();
     const requiredByMode = report.authorityHost.requiredByMode;
     const authorityRelation = authority.supported
-      ? (!authority.installed ? "missing" : (authority.legacy || !authority.version ? "legacy" : null))
+      ? (!authority.installed ? "missing" : (authority.external ? "external_provider" : (authority.legacy || !authority.version ? "legacy" : null)))
       : null;
     report.authorityHost = {
       ok: true,
       supported: authority.supported,
       installed: authority.installed,
       legacy: authority.legacy,
+      ...(authority.external ? { external: true } : {}),
       version: authority.version,
       sourceCommit: authority.sourceCommit,
       relation: authorityRelation,

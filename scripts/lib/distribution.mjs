@@ -42,6 +42,7 @@ const RUNTIME_DIRS = [
   "tests/evals",
   "tests/worktree-locations.test.mjs",
   "authority-host/windows",
+  "authority-host/linux",
 ];
 const TEXT_EXTENSIONS = new Set([
   ".md",
