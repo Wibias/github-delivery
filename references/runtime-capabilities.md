@@ -10,7 +10,7 @@ Run internally at workflow start:
 node scripts/runtime-capabilities.mjs --repo OWNER/REPO
 ```
 
-`--repo` is optional when the probe runs inside the target checkout: it detects the repository from `gh repo view` or falls back to `git config --get remote.origin.url`. Pass `--repo` explicitly when the checkout is missing or the target differs from the local remote.
+`--repo` is optional when the probe runs inside the target checkout: it detects the repository from a single canonical GitHub `git remote get-url --all origin` URL. Pass `--repo` explicitly when the checkout is missing or the target differs from the local remote.
 
 The script probes facts available to the local process:
 
@@ -18,9 +18,10 @@ The script probes facts available to the local process:
 - Node.js
 - Git
 - GitHub CLI
-- GitHub CLI authentication
-- repository readability through `gh`
-- repository write permission through `gh`
+- authenticated REST actor identity (`gh api user`), independent of local CLI login status
+- exact REST repository identity through `gh api repos/OWNER/REPO`
+- literal REST repository `permissions.push: true`, never inferred from actor identity or readability
+- separate rulesets REST and review-thread GraphQL read probes; unsupported or failed optional reads remain degraded rather than inferred from repository readability
 - persisted GitHub Delivery watchdog installation/activation state under the active Codex home
 
 Capabilities that exist only in the host may also be declared by the agent environment:
@@ -110,7 +111,7 @@ The same mapping is returned structurally as `runtime.agentLoopProtection` so wo
 - A read-only workflow requires `readyForReadOnly: true`.
 - A mutation workflow requires `readyForMutation: true` before the first broker execution.
 - Connected GitHub reads are preferred when declared; authenticated `gh` is the fallback.
-- A connected write path is usable only when a broker adapter is declared. Otherwise authenticated writable `gh` is used through `github-mutate.mjs`.
+- A connected write path is usable only when a broker adapter is declared. Otherwise authenticated writable `gh` is used through `github-mutate.mjs`. REST-only providers can report that path when exact REST actor/repository/push evidence is available; GraphQL-only review access remains separate. Discovery does not authorize or prove a write: the existing broker controller, scope, authority, pre-open and mutation checks still apply.
 - The write fallback is reported as `connector-broker`, `gh-broker`, or `unavailable`.
 - When `gh` is authenticated but no repository could be detected, read/write fallbacks are `unprobed` with `github_repo_not_detected` in `degraded`. Re-run with `--repo OWNER/REPO` or use direct evidence before claiming the write path is blocked.
 - Raw connector write permission without a broker adapter produces `github_write_not_brokered` and cannot make the workflow mutation-ready.
