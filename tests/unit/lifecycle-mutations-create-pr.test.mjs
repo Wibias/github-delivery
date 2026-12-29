@@ -86,12 +86,13 @@ test("create_pr rejects an explicit head owner that disagrees with headRepo", ()
   );
 });
 
-test("create_pr without headRepo keeps the normal gh pr create path", () => {
+test("create_pr without headRepo uses the REST path and preserves draft/body fields", () => {
   const command = lifecycleCommandFor(request({ draft: true }));
-  assert.deepEqual(command.slice(0, 3), ["gh", "pr", "create"]);
-  assert.ok(command.includes("--head"));
-  assert.ok(command.includes("feature/p0"));
-  assert.ok(command.includes("--draft"));
+  assert.deepEqual(command.slice(0, 5), ["gh", "api", "repos/Wibias/github-delivery/pulls", "--method", "POST"]);
+  assert.ok(command.includes("head=feature/p0"));
+  assert.ok(command.includes("draft=true"));
+  const transported = transportGitHubBody("gh", command.slice(1), {});
+  assert.deepEqual(JSON.parse(transported.options.input), { title: "Add P0 safety", head: "feature/p0", base: "main", body: "Body", draft: true });
 });
 
 test("create_pr with headRepo uses REST and passes the exact source repository name", () => {
@@ -197,4 +198,12 @@ test("explicit fork head repository is enforced exactly", () => {
     }),
     /create_pr_existing:22:/,
   );
+});
+
+
+test("REST create rejects malformed repository paths before any command can be emitted", () => {
+  for (const repo of ["acme/../other", "acme/..", "acme/widgets?x=1", "acme/widgets%2Fissues", " acme/widgets", "acme/widgets#other"]) {
+    assert.throws(() => lifecycleCommandFor(request({ repo })), /repo_invalid/);
+    assert.throws(() => validateLifecycleMutation(request({ repo })), /repo_invalid/);
+  }
 });

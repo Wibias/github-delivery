@@ -44,8 +44,8 @@ function pushRequest(overrides = {}) {
 
 function identityOk() {
   return {
-    url: "https://github.com/Wibias/github-delivery",
-    sshUrl: "git@github.com:Wibias/github-delivery.git",
+    full_name: "Wibias/github-delivery", html_url: "https://github.com/Wibias/github-delivery",
+    ssh_url: "git@github.com:Wibias/github-delivery.git",
   };
 }
 
@@ -77,7 +77,7 @@ function rewriteRunner({
     if (command === "git" && args[0] === "remote") {
       return { status: 0, stdout: `${remoteUrl}\n`, stderr: "" };
     }
-    if (command === "gh" && args[0] === "repo") {
+    if (command === "gh" && args[0] === "api" && args[1] === "repos/Wibias/github-delivery") {
       return { status: 0, stdout: JSON.stringify(identityOk()), stderr: "" };
     }
     if (command === "git" && args[0] === "ls-remote") {
@@ -291,7 +291,7 @@ test("record_rewrite_baseline compare-and-swap fails if the branch moves after p
     if (command === "git" && args[0] === "remote") {
       return { status: 0, stdout: "git@github.com:Wibias/github-delivery.git\n", stderr: "" };
     }
-    if (command === "gh" && args[0] === "repo") {
+    if (command === "gh" && args[0] === "api" && args[1] === "repos/Wibias/github-delivery") {
       return { status: 0, stdout: JSON.stringify(identityOk()), stderr: "" };
     }
     if (command === "git" && args[0] === "rev-parse") {
@@ -672,7 +672,7 @@ function gitAt(cwd, args) {
 
 function mixedGitRunner(cwd) {
   return (command, args) => {
-    if (command === "gh" && args[0] === "repo") {
+    if (command === "gh" && args[0] === "api" && args[1] === "repos/Wibias/github-delivery") {
       return { status: 0, stdout: JSON.stringify(identityOk()), stderr: "" };
     }
     if (command === "git" && args[0] === "remote") {

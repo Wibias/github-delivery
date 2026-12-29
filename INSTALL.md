@@ -15,6 +15,14 @@ The scripts below are maintainer and installation tooling, not the normal way to
 - GitHub network access
 - An authenticated GitHub CLI or a host-provided brokered connector for GitHub writes
 
+### REST-only GitHub proxies
+
+An authenticated `gh api user --jq .login` query is the bootstrap identity check. A host-provided GitHub proxy can authenticate the CLI without providing a local login token. Do not copy a provider-managed placeholder token or enter credentials to work around an API restriction.
+
+The brokered exact branch push and draft PR creation path uses official REST endpoints and checks both fetch and push repository identity, the published head and base, draft state, and same-actor idempotency. The usual controller, independent Pre-open evidence, and configured authority requirements still apply. In protected Linux mode an independently provisioned authority relay is required. GraphQL-only review and merge operations are not enabled by REST compatibility.
+
+Stable release installation still requires all provenance checks described below, including successful artifact-attestation verification. If the host cannot reach the necessary verifier or the independently provisioned authority, stop; attaching the source repository alone is not a verified installation or authorization.
+
 ## Build a release bundle
 
 ```bash

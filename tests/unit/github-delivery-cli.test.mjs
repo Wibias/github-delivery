@@ -91,7 +91,7 @@ test("environment checks are read-only and report Node, Git, gh, and gh auth", (
       calls.push([program, args]);
       if (program === "git") return { status: 0, stdout: "git version 2.50.0\n", stderr: "" };
       if (program === "gh" && args[0] === "--version") return { status: 0, stdout: "gh version 2.76.1\n", stderr: "" };
-      if (program === "gh" && args[0] === "auth") return { status: 0, stdout: "", stderr: "logged in" };
+      if (program === "gh" && args[0] === "api" && args[1] === "user") return { status: 0, stdout: "Wibias\n", stderr: "" };
       return { status: 1, stdout: "", stderr: "unexpected" };
     },
   });
@@ -101,12 +101,12 @@ test("environment checks are read-only and report Node, Git, gh, and gh auth", (
     node: { ok: true, version: "24.6.0" },
     git: { ok: true, detail: "git version 2.50.0" },
     gh: { ok: true, detail: "gh version 2.76.1" },
-    ghAuth: { ok: true, detail: "logged in" },
+    ghAuth: { ok: true, detail: "authenticated GitHub actor: Wibias" },
   });
   assert.deepEqual(calls, [
     ["git", ["--version"]],
     ["gh", ["--version"]],
-    ["gh", ["auth", "status"]],
+    ["gh", ["api", "user", "--method", "GET", "--jq", ".login"]],
   ]);
 });
 
@@ -219,4 +219,19 @@ test("does not treat an arbitrary manifestless target as a legacy GitHub Deliver
   assert.deepEqual(found, [
     { target, valid: false, version: null, reason: "missing_manifest" },
   ]);
+});
+
+
+test("bootstrap accepts an actual authenticated REST actor, never empty stdout or auth-status text", () => {
+  for (const [result, expected] of [
+    [{ status: 0, stdout: "Wibias\n" }, true], [{ status: 1, stderr: "HTTP 403" }, false],
+    [{ status: 0, stdout: "", stderr: "authenticated" }, false], [{ status: 0, stdout: "malformed actor" }, false],
+  ]) {
+    const env = checkBootstrapEnvironment({ nodeVersion: "v24.6.0", spawn(program, args) {
+      if (args[0] === "--version") return { status: 0, stdout: "available" };
+      assert.deepEqual([program, ...args], ["gh", "api", "user", "--method", "GET", "--jq", ".login"]);
+      return result;
+    }});
+    assert.equal(env.ok, expected);
+  }
 });

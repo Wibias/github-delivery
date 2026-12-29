@@ -46,12 +46,12 @@ function pushRunner({ pushResult, remoteAfterPush }) {
     if (command === "git" && args[0] === "remote") {
       return { status: 0, stdout: "git@github.com:Wibias/github-delivery.git\n", stderr: "" };
     }
-    if (command === "gh" && args[0] === "repo") {
+    if (command === "gh" && args[0] === "api" && args[1] === "repos/Wibias/github-delivery") {
       return {
         status: 0,
         stdout: JSON.stringify({
-          url: "https://github.com/Wibias/github-delivery",
-          sshUrl: "git@github.com:Wibias/github-delivery.git",
+          full_name: "Wibias/github-delivery", html_url: "https://github.com/Wibias/github-delivery",
+          ssh_url: "git@github.com:Wibias/github-delivery.git",
         }),
         stderr: "",
       };

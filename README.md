@@ -34,7 +34,7 @@ Requirements:
 - **Node.js 22, 24, or 26**
 - Git
 - GitHub network access
-- an authenticated GitHub CLI (`gh auth login`) for `npx` install/update release verification
+- an authenticated GitHub CLI (existing login or a supported GitHub proxy with verified REST actor) and working artifact-attestation verification for `npx` install/update
 
 Recommended zero-clone setup:
 

@@ -52,8 +52,11 @@ test("body transport still moves large real bodies onto stdin", () => {
 test("create_pr verification fails closed on a live escaped body", () => {
   const runner = (command, args) => {
     assert.equal(command, "gh");
-    assert.equal(args[0], "pr");
-    return { status: 0, stdout: ESCAPED, stderr: "" };
+    assert.equal(args[0], "api");
+    if (args[1] === "user") return { status: 0, stdout: "agent" };
+    return { status: 0, stdout: JSON.stringify([[{ id: 42, number: 42, title: "Check", user: { login: "agent" }, html_url: "https://github.com/acme/widgets/pull/42", state: "open", draft: false, body: ESCAPED,
+      head: { ref: "feature/check", repo: { full_name: "acme/widgets" } },
+      base: { ref: "main", repo: { full_name: "acme/widgets" } } }]]), stderr: "" };
   };
   assert.throws(
     () => verifyLifecycleMutation({
@@ -61,6 +64,8 @@ test("create_pr verification fails closed on a live escaped body", () => {
         action: "create_pr",
         repo: "acme/widgets",
         head: "feature/check",
+        title: "Check",
+        base: "main",
         body: REAL,
       },
       runner,

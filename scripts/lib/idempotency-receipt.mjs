@@ -122,5 +122,6 @@ export function readAuthenticatedActor(runner) {
   }
   const login = String(result?.stdout || "").trim();
   if (!login) throw new Error("idempotency_actor_missing");
+  if (!/^[a-z0-9][a-z0-9_-]{0,127}(?:\[bot\])?$/i.test(login)) throw new Error("idempotency_actor_invalid");
   return login;
 }

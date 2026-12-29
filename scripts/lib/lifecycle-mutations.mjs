@@ -6,6 +6,7 @@ import {
 } from "./content-preserving-rewrite.mjs";
 import { diffPrBodyMedia } from "./pr-body-media.mjs";
 import { assertPublishedMarkdown } from "./published-body-integrity.mjs";
+import { readAuthenticatedActor } from "./idempotency-receipt.mjs";
 import { parseRewriteExemption } from "./rewrite-exemption.mjs";
 
 const LIFECYCLE_ACTIONS = new Set([
@@ -22,6 +23,14 @@ function required(value, name) {
     throw new Error(`${name}_required`);
   }
   return value;
+}
+
+function restRepoIdentity(value, label) {
+  const repo = String(required(value, label));
+  if (!/^[\w-]+\/[\w.-]+$/.test(repo) || [".", ".."].includes(repo.split("/")[1])) {
+    throw new Error(`${label}_invalid`);
+  }
+  return repo;
 }
 
 function positiveInteger(value, name) {
@@ -80,38 +89,32 @@ function parseJson(value, errorCode) {
 }
 
 function canonicalRemoteUrl(value) {
-  const text = String(value || "").trim();
-  if (!text) return null;
-  if (/^[^@\s]+@[^:\s]+:.+/.test(text)) {
-    const [, host, path] = text.match(/^[^@\s]+@([^:\s]+):(.+)$/) || [];
-    if (!host || !path) return null;
-    return `${host.toLowerCase()}/${path.replace(/^\/+|\.git$/g, "")}`;
-  }
-  try {
-    const url = new URL(text);
-    const path = url.pathname.replace(/^\/+|\.git$/g, "");
-    return `${url.hostname.toLowerCase()}/${path}`;
-  } catch {
-    return null;
-  }
+  // Match the literal endpoint, not a URL parser's normalized host/path alone.
+  const text = String(value || "");
+  const match = /^(?:https:\/\/github\.com(?::443)?\/|ssh:\/\/git@github\.com(?::22)?\/|git@github\.com:)([\w-]+\/[\w.-]+)$/i.exec(text);
+  if (!match) return null;
+  if (text.includes("@") && !/^(?:ssh:\/\/)?git@github\.com[:\/]/.test(text)) return null;
+  const repo = match[1].replace(/\.git$/i, "").toLowerCase();
+  if (["", ".", ".."].includes(repo.split("/")[1])) return null;
+  return `github.com/${repo}`;
 }
 
 function assertRemoteRepoIdentity(request, runner) {
   const remote = String(required(request.remote, "remote"));
-  const actualUrl = run(runner, ["git", "remote", "get-url", remote]);
-  const repoJson = run(runner, [
-    "gh",
-    "repo",
-    "view",
-    String(required(request.repo, "repo")),
-    "--json",
-    "url,sshUrl",
-  ]);
+  const actualUrls = [
+    run(runner, ["git", "remote", "get-url", "--all", remote]),
+    run(runner, ["git", "remote", "get-url", "--push", "--all", remote]),
+  ];
+  const requestedRepo = restRepoIdentity(request.repo, "push_repo_identity");
+  const repoJson = run(runner, ["gh", "api", `repos/${requestedRepo}`, "--method", "GET"]);
   const repo = parseJson(repoJson, "push_repo_identity_invalid_json");
-  const actual = canonicalRemoteUrl(actualUrl);
-  const allowed = new Set([canonicalRemoteUrl(repo?.url), canonicalRemoteUrl(repo?.sshUrl)].filter(Boolean));
-  if (!actual || !allowed.has(actual)) {
-    throw new Error(`push_remote_repo_mismatch:${actual || "unreadable"}`);
+  const allowed = new Set([canonicalRemoteUrl(repo?.html_url), canonicalRemoteUrl(repo?.ssh_url)].filter(Boolean));
+  if (!sameRepo(repo?.full_name, requestedRepo) || !allowed.has(`github.com/${requestedRepo.toLowerCase()}`)) throw new Error("push_repo_identity_mismatch");
+  for (const url of actualUrls) {
+    const actual = !/[\r\n]/.test(url) ? canonicalRemoteUrl(url) : null;
+    if (!actual || actual !== `github.com/${requestedRepo.toLowerCase()}` || !allowed.has(actual)) {
+      throw new Error("push_remote_repo_mismatch");
+    }
   }
 }
 
@@ -296,12 +299,11 @@ function optionalHeadRepo(request) {
   if (request.headRepo === undefined || request.headRepo === null) return null;
   const value = String(request.headRepo).trim();
   if (!value) throw new Error("head_repo_required");
-  if (!/^[^/\s]+\/[^/\s]+$/.test(value)) throw new Error("head_repo_invalid");
-  return value;
+  return restRepoIdentity(value, "head_repo");
 }
 
 function createPrHeadIdentity(request) {
-  const repo = String(required(request.repo, "repo")).trim();
+  const repo = restRepoIdentity(request.repo, "repo");
   const head = splitHead(repo, required(request.head, "head"));
   const headRepo = optionalHeadRepo(request);
   if (headRepo) {
@@ -327,45 +329,21 @@ function createPrCommand(request, repo) {
   const title = String(required(request.title, "title"));
   const body = String(required(request.body, "body"));
 
-  if (identity.headRepo) {
-    const headRepoName = identity.headRepo.split("/")[1];
-    const command = [
-      "gh",
-      "api",
-      `repos/${repo}/pulls`,
-      "--method",
-      "POST",
-      "--raw-field",
-      `title=${title}`,
-      "--raw-field",
-      `head=${head}`,
-      "--raw-field",
-      `head_repo=${headRepoName}`,
-      "--raw-field",
-      `base=${base}`,
-      "--raw-field",
-      `body=${body}`,
-    ];
-    if (request.draft === true) command.push("--field", "draft=true");
-    return command;
-  }
-
   const command = [
     "gh",
-    "pr",
-    "create",
-    "--repo",
-    repo,
-    "--base",
-    base,
-    "--head",
-    head,
-    "--title",
-    title,
-    "--body",
-    body,
+    "api",
+    `repos/${repo}/pulls`,
+    "--method",
+    "POST",
+    "--raw-field",
+    `title=${title}`,
+    "--raw-field",
+    `head=${head}`,
   ];
-  if (request.draft === true) command.push("--draft");
+  if (identity.headRepo) command.push("--raw-field", `head_repo=${identity.headRepo.split("/")[1]}`);
+  command.push("--raw-field", `base=${base}`, "--raw-field", `body=${body}`);
+  if (request.draft === true) command.push("--field", "draft=true");
+  command.push("--jq", ".html_url");
   return command;
 }
 
@@ -603,7 +581,55 @@ export function preflightLifecycleMutation({ request, runner, baselineStore, pub
   return null;
 }
 
-export function verifyLifecycleMutation({ request, runner, baselineStore }) {
+// One record is the receipt for both retry recovery and post-write verification.
+export function readExactCreatedPull({ request, runner, expectedActor, required: requireMatch = false }) {
+  const repo = restRepoIdentity(request.repo, "repo");
+  const { owner, branch, intendedHeadRepo } = createPrHeadIdentity(request);
+  const scope = request.publishedHead ? assertPublishedHeadScope(request) : null;
+  const base = String(required(request.base, "base"));
+  const actor = readAuthenticatedActor(runner);
+  if (expectedActor && !sameRepo(actor, expectedActor)) {
+    throw new Error("create_pr_authenticated_actor_changed");
+  }
+  const endpoint = `repos/${repo}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${branch}`)}`;
+  const raw = run(runner, ["gh", "api", endpoint, "--method", "GET", "--paginate", "--slurp"]);
+  const pages = parseJson(raw, "create_pr_verification_invalid_json");
+  if (!Array.isArray(pages) || !pages.length || !pages.every(Array.isArray)) {
+    throw new Error("create_pr_verification_invalid_payload");
+  }
+  const rows = pages.flat();
+  if (!rows.every(row => row && typeof row === "object" && !Array.isArray(row) &&
+      ["open", "closed"].includes(row.state) && Number.isSafeInteger(row.id) && row.id > 0 &&
+      Number.isSafeInteger(row.number) && row.number > 0 && typeof row.title === "string" &&
+      (row.body === null || typeof row.body === "string") && typeof row.draft === "boolean")) {
+    throw new Error("create_pr_verification_invalid_payload");
+  }
+  const marker = request.idempotencyMarker;
+  const candidates = marker ? rows.filter(row => row.body?.includes(marker)) : rows;
+  const expectedHeadRepo = intendedHeadRepo ?? `${owner}/${repo.split("/")[1]}`;
+  const sameBranch = row => row.state === "open" && row.head?.ref === branch &&
+    sameRepo(row.head?.repo?.full_name, expectedHeadRepo) &&
+    row.base?.ref === base && sameRepo(row.base?.repo?.full_name, repo);
+  if (!candidates.length && !requireMatch) return null;
+  if (candidates.length !== 1 || rows.filter(sameBranch).length !== 1 || !sameBranch(candidates[0])) {
+    throw new Error("create_pr_verification_failed:exact_pr_missing_or_ambiguous");
+  }
+  const row = candidates[0];
+  if (row.draft !== (request.draft === true) || !sameRepo(row.user?.login, actor) ||
+      row.title !== request.title || typeof row.html_url !== "string" || !row.html_url) {
+    throw new Error("create_pr_verification_failed:identity_or_draft_mismatch");
+  }
+  assertPublishedMarkdown(String(row.body || ""), { expected: String(request.body) });
+  if (row.body !== request.body) throw new Error("create_pr_verification_failed:body_mismatch");
+  if (scope) {
+    const observed = exactSha(row.head?.sha, "create_pr_observed_head");
+    if (observed !== scope.sha) throw new Error(`create_pr_head_mismatch: expected ${scope.sha}, observed ${observed}`);
+  }
+  return { id: row.id, number: row.number, url: row.html_url, body: row.body,
+    ...(scope ? { headRefOid: scope.sha } : {}) };
+}
+
+export function verifyLifecycleMutation({ request, runner, baselineStore, expectedActor }) {
   if (request.action === "record_rewrite_baseline") {
     const remote = String(required(request.remote, "remote"));
     const branch = String(required(request.branch, "branch"));
@@ -664,54 +690,7 @@ export function verifyLifecycleMutation({ request, runner, baselineStore }) {
     return observed;
   }
   if (request.action === "create_pr") {
-    const repo = String(required(request.repo, "repo"));
-    const head = String(required(request.head, "head"));
-    if (request.publishedHead) {
-      const scope = assertPublishedHeadScope(request);
-      if (request.forkRepo) {
-        const endpoint = `repos/${repo}/pulls?state=open&head=${encodeURIComponent(head)}&base=${encodeURIComponent(request.base)}`;
-        const rows = parseJson(run(runner, ["gh", "api", endpoint]), "fork_pr_invalid_json");
-        const matches = rows.filter(row => sameRepo(row.head?.repo?.full_name, request.forkRepo) &&
-          row.head.ref === scope.branch && row.head.sha === scope.sha && row.base?.ref === scope.base &&
-          sameRepo(row.base.repo?.full_name, repo) && row.draft === true);
-        if (matches.length !== 1 || (request.idempotencyMarker && !matches[0].body?.includes(request.idempotencyMarker))) {
-          throw new Error("fork_pr_verification_failed");
-        }
-        assertPublishedMarkdown(matches[0].body);
-        return { body: matches[0].body, headRefOid: scope.sha, url: matches[0].html_url };
-      }
-      const raw = run(runner, [
-        "gh",
-        "pr",
-        "view",
-        head,
-        "--repo",
-        repo,
-        "--json",
-        "body,headRefOid",
-      ]);
-      const payload = parseJson(raw, "create_pr_verification_invalid_json");
-      const observedHead = exactSha(payload?.headRefOid, "create_pr_observed_head");
-      if (observedHead !== scope.sha) {
-        throw new Error(`create_pr_head_mismatch: expected ${scope.sha}, observed ${observedHead}`);
-      }
-      assertPublishedMarkdown(String(payload?.body || ""));
-      return { body: String(payload?.body || ""), headRefOid: observedHead };
-    }
-    const observed = run(runner, [
-      "gh",
-      "pr",
-      "view",
-      head,
-      "--repo",
-      repo,
-      "--json",
-      "body",
-      "--jq",
-      ".body",
-    ]);
-    assertPublishedMarkdown(observed);
-    return observed;
+    return readExactCreatedPull({ request, runner, expectedActor, required: true });
   }
   if (request.action === "create_issue") {
     assertPublishedMarkdown(String(required(request.body, "body")));

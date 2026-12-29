@@ -134,7 +134,7 @@ function runner({
   baseSha = BASE,
   ancestry = "ahead",
   repoUrl = "https://github.com/acme/widgets.git",
-  repoView = { url: "https://github.com/acme/widgets", sshUrl: "git@github.com:acme/widgets.git" },
+  repoView = { full_name: REPO, html_url: "https://github.com/acme/widgets", ssh_url: "git@github.com:acme/widgets.git" },
   pulls = [],
   failRead = null,
   prHeadSha = HEAD,
@@ -148,7 +148,7 @@ function runner({
     if (command === "git" && args[0] === "remote" && args[1] === "get-url") {
       return ok(`${repoUrl}\n`);
     }
-    if (command === "gh" && args[0] === "repo" && args[1] === "view") {
+    if (command === "gh" && args[0] === "api" && args[1] === "repos/acme/widgets") {
       return ok(JSON.stringify(repoView));
     }
     if (command === "git" && args[0] === "check-ref-format") return ok("");
@@ -163,14 +163,14 @@ function runner({
       throw new Error(`unexpected ls-remote ${ref}`);
     }
     if (command === "gh" && args[0] === "api") {
+      if (args[1] === "user") return ok("agent");
+      if (String(args[1]).includes("/pulls?state=all")) {
+        return ok(JSON.stringify([[{ id: 42, number: 42, state: "open", draft: true, title: "Fix widgets", user: { login: "agent" }, html_url: "https://github.com/acme/widgets/pull/42", body: prBody,
+          head: { ref: BRANCH, sha: prHeadSha, repo: { full_name: REPO } },
+          base: { ref: BASE_REF, repo: { full_name: REPO } } }]]));
+      }
       if (String(args[1]).includes("/pulls?")) return ok(JSON.stringify([pulls]));
       if (String(args[1]).includes("/compare/")) return ok(`${ancestry}\n`);
-    }
-    if (command === "gh" && args[0] === "pr" && args[1] === "view") {
-      if (String(args[6]).includes("headRefOid")) {
-        return ok(JSON.stringify({ body: prBody, headRefOid: prHeadSha }));
-      }
-      return ok(prBody);
     }
     throw new Error(`unexpected command: ${command} ${args.join(" ")}`);
   };
@@ -236,14 +236,14 @@ test("replanning a failed push can only qualify its source; old receipts cannot 
 }));
 
 test("fork draft verification rejects different head owners, non-drafts and missing markers", () => {
-  const request = { ...pushPlan("controller", forkOptions).requests[1], idempotencyMarker: "marker" };
-  const row = { draft: true, body: "Body marker", base: { ref: BASE_REF, repo: { full_name: REPO } },
+  const request = { ...pushPlan("controller", forkOptions).requests[1], idempotencyMarker: "marker", body: "Body marker" };
+  const row = { id: 42, number: 42, title: request.title, user: { login: "agent" }, html_url: "https://github.com/acme/widgets/pull/42", state: "open", draft: true, body: "Body marker", base: { ref: BASE_REF, repo: { full_name: REPO } },
     head: { ref: BRANCH, sha: HEAD, repo: { full_name: forkRepo } } };
   const verify = overrides => verifyLifecycleMutation({ request,
-    runner: () => ({ status: 0, stdout: JSON.stringify([{ ...row, ...overrides }]) }) });
+    runner: (_command, args) => ({ status: 0, stdout: args[1] === "user" ? "agent" : JSON.stringify([[{ ...row, ...overrides }]]) }) });
   assert.equal(verify({}).headRefOid, HEAD);
   for (const mismatch of [{ draft: false }, { body: "Body" }, { head: { ...row.head, repo: { full_name: REPO } } }]) {
-    assert.throws(() => verify(mismatch), /fork_pr_verification_failed/);
+    assert.throws(() => verify(mismatch), /create_pr_verification_failed/);
   }
 });
 
@@ -304,9 +304,9 @@ test("absent, moved, or non-descendant remote fails closed", () => {
     assert.throws(
       () => verifyPublishedHead({
         request: create,
-        runner: runner({ repoView: { url: "https://github.com/other/widgets", sshUrl: "" } }),
+        runner: runner({ repoView: { full_name: REPO, html_url: "https://github.com/other/widgets", ssh_url: "" } }),
       }),
-      /push_remote_repo_mismatch/,
+      /push_repo_identity_mismatch/,
     );
     assert.throws(
       () => verifyPublishedHead({
@@ -654,3 +654,24 @@ test("already-published lock rejects different effects through the same replan p
   });
 });
 
+
+
+test("same-repo REST readback requires one exact open draft across all pages", () => {
+  const request = { ...exactPlan("controller").requests[0], idempotencyMarker: "marker", body: "Body marker" };
+  const row = { id: 42, number: 42, title: request.title, user: { login: "agent" }, html_url: "https://github.com/acme/widgets/pull/42", state: "open", draft: true, body: "Body marker", head: { ref: BRANCH, sha: HEAD, repo: { full_name: REPO } },
+    base: { ref: BASE_REF, repo: { full_name: REPO } }, html_url: "https://github.com/acme/widgets/pull/42" };
+  const verify = payload => verifyLifecycleMutation({ request, runner(command, args) {
+    assert.equal(command, "gh"); assert.equal(args[0], "api");
+    if (args[1] === "user") return { status: 0, stdout: "agent" };
+    assert.ok(args[1].includes("state=all&per_page=100&head=acme%3Afeature%2Fwidgets"));
+    assert.ok(args.includes("--paginate")); assert.ok(args.includes("--slurp"));
+    return { status: 0, stdout: JSON.stringify(payload) };
+  }});
+  assert.equal(verify([[],[row]]).headRefOid, HEAD);
+  for (const wrong of [
+    [[row], [row]], [[{ ...row, state: "closed" }]], [[{ ...row, draft: false }]], [[{ ...row, draft: undefined }]], [[{ ...row, title: "changed" }]], [[{ ...row, user: { login: "other" } }]], [[null, row]], [[{ ...row, id: undefined }]],
+    [[{ ...row, base: { ...row.base, ref: "other" } }]], [[{ ...row, base: { ...row.base, repo: { full_name: "other/widgets" } } }]],
+    [[{ ...row, head: { ...row.head, repo: { full_name: "other/widgets" } } }]],
+    [[{ ...row, head: { ...row.head, sha: MOVED } }]], [[{ ...row, head: { ...row.head, sha: undefined } }]], [[{ ...row, body: "Body without expected token" }]], [row], {},
+  ]) assert.throws(() => verify(wrong), /create_pr_(verification|head_mismatch|observed_head)|published_markdown_malformed/);
+});

@@ -55,8 +55,8 @@ function repoIdentityResult() {
   return {
     status: 0,
     stdout: JSON.stringify({
-      url: "https://github.com/Wibias/github-delivery",
-      sshUrl: "git@github.com:Wibias/github-delivery.git",
+      full_name: "Wibias/github-delivery", html_url: "https://github.com/Wibias/github-delivery",
+      ssh_url: "git@github.com:Wibias/github-delivery.git",
     }),
     stderr: "",
   };
@@ -73,7 +73,7 @@ function statefulPushRunner() {
       if (command === "git" && args[0] === "remote") {
         return { status: 0, stdout: "git@github.com:Wibias/github-delivery.git\n", stderr: "" };
       }
-      if (command === "gh" && args[0] === "repo") return repoIdentityResult();
+      if (command === "gh" && args[0] === "api" && args[1] === "repos/Wibias/github-delivery") return repoIdentityResult();
       if (command === "git" && args[0] === "ls-remote") {
         return {
           status: 0,
@@ -115,7 +115,7 @@ function alreadyAppliedContentChangingRunner() {
     if (command === "git" && args[0] === "remote") {
       return { status: 0, stdout: "git@github.com:Wibias/github-delivery.git\n", stderr: "" };
     }
-    if (command === "gh" && args[0] === "repo") return repoIdentityResult();
+    if (command === "gh" && args[0] === "api" && args[1] === "repos/Wibias/github-delivery") return repoIdentityResult();
     if (command === "git" && args[0] === "ls-remote") {
       return {
         status: 0,
