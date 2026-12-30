@@ -4,6 +4,12 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.14.4] - 2026-12-30
+
+### Fixed
+
+- High-assurance preflight now recognizes controller intent for the locked draft PR in the local-work workflow. The broker still requires a valid Authority grant for the original operation before writing.
+
 ## [1.14.3] - 2026-12-29
 
 ### Fixed

@@ -103,6 +103,7 @@ try {
     execute: args.execute,
     runner: mutationRunner,
     dependencies: {
+      lockedCreatePrKey: locked?.lockedCreatePrKey,
       completedOperationKeys: locked?.completedOperationKeys ?? completedKeysFromAudit(args.auditPath),
       beforeRequest(request) {
         if (locked && ["push_code", "create_pr"].includes(request.action) &&

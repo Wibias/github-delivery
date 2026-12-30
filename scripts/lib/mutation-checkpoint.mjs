@@ -316,6 +316,7 @@ export function prepareLockedPublication({ path, requests } = {}) {
   }
   const receipts = normalizeCreatePrPublicationReceipts(snapshot.publicationReceipts);
   return {
+    lockedCreatePrKey: lock.operationKeys.create_pr,
     completedOperationKeys: ["push_code", "create_pr"].flatMap((action) =>
       receipts[action]?.operationKey && receipts[action].operationKey === lock.operationKeys[action]
         ? [lock.operationKeys[action]]

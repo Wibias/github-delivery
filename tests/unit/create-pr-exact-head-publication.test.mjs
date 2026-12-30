@@ -1,3 +1,6 @@
+import { generateKeyPairSync, sign } from "node:crypto";
+import { authorityScopeSha256 } from "../../scripts/lib/authority-scope.mjs";
+import { executeMutationWithAuthority } from "../../scripts/lib/mutation-execution-context.mjs";
 import { commentProof } from "../fixtures/comment-review-proof.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -21,6 +24,7 @@ import {
 import { resolveDeliveryWorkflowProfile } from "../../scripts/lib/delivery-workflow-profiles.mjs";
 import {
   lockCreatePrPublicationPlanCheckpoint,
+  prepareLockedPublication,
   mutationExecutionContextFromCheckpoint,
   reconcileMutationCheckpoint,
   replanCreatePrPublicationPlanCheckpoint,
@@ -32,7 +36,7 @@ import {
   verifyLifecycleMutation,
 } from "../../scripts/lib/lifecycle-mutations.mjs";
 import { planLifecycleMutationRequest } from "../../scripts/lib/github-lifecycle-mutation-broker.mjs";
-import { mutationOperationKey } from "../../scripts/lib/mutation-document-execution.mjs";
+import { executeMutationDocument, mutationOperationKey } from "../../scripts/lib/mutation-document-execution.mjs";
 
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
@@ -674,4 +678,89 @@ test("same-repo REST readback requires one exact open draft across all pages", (
     [[{ ...row, head: { ...row.head, repo: { full_name: "other/widgets" } } }]],
     [[{ ...row, head: { ...row.head, sha: MOVED } }]], [[{ ...row, head: { ...row.head, sha: undefined } }]], [[{ ...row, body: "Body without expected token" }]], [row], {},
   ]) assert.throws(() => verify(wrong), /create_pr_(verification|head_mismatch|observed_head)|published_markdown_malformed/);
+});
+
+test("locked local OPEN_PR preflights intent but only a scoped grant can create the draft", () => {
+  withTemp((directory) => {
+    const path = writeCheckpoint(directory, checkpointSnapshot());
+    const document = exactPlan(path);
+    lockCreatePrPublicationPlanCheckpoint({ path, plan: document });
+    const original = structuredClone(document.requests);
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const now = Math.floor(Date.now() / 1000);
+    const events = [];
+    let body;
+    function run(overrides = {}, plan = document) {
+      events.length = 0;
+      body = undefined;
+      const locked = prepareLockedPublication({ path, requests: plan.requests });
+      return executeMutationDocument({
+        document: plan,
+        execute: true,
+        env: {
+          GITHUB_DELIVERY_AUTHORITY_MODE: "high-assurance",
+          GITHUB_DELIVERY_AUTHORITY_TRUST_STORE: "test-store.json",
+        },
+        readFile: () => JSON.stringify(publicKey.export({ type: "spki", format: "pem" })),
+        runner(command, args, options) {
+          if (command === "gh" && args[1] === "repos/acme/widgets/pulls" && args.includes("POST")) {
+            events.push("write");
+            body = JSON.parse(options.input).body;
+            return { status: 0, stdout: "https://github.com/acme/widgets/pull/42" };
+          }
+          if (!body && String(args[1]).includes("/pulls?state=all")) return { status: 0, stdout: "[[]]" };
+          return runner({ prBody: body })(command, args);
+        },
+        dependencies: {
+          ...locked,
+          executionContextForRequest: request => mutationExecutionContextFromCheckpoint({ path, request }),
+          authorizeBatchSync(requests) {
+            events.push("authorize");
+            assert.deepEqual(requests, original);
+            const payload = {
+              version: 1, aud: "github-delivery", repo: REPO, action: "create_pr", resource: {},
+              scopeSha256: authorityScopeSha256(requests[0]), maxMutationMode: "maintainer",
+              explicitInstruction: true, issuedAt: now, expiresAt: now + 120,
+              nonce: "draft-test", redemption: "required", ...overrides,
+            };
+            const signed = "gd1." + Buffer.from(JSON.stringify(payload)).toString("base64url");
+            const signature = sign(null, Buffer.from(signed), privateKey).toString("base64url");
+            return { grants: [{ operation: 0, token: signed + "." + signature }] };
+          },
+          executeMutationWithAuthority(options) {
+            return executeMutationWithAuthority({
+              ...options,
+              redeemer({ nonce }) {
+                events.push("redeem");
+                return { status: "consumed", nonce, consumedAt: now };
+              },
+            });
+          },
+        },
+      });
+    }
+
+    const result = run();
+    assert.equal(result.partialFailure, false, JSON.stringify(result.results));
+    assert.deepEqual(events, ["authorize", "redeem", "write"]);
+    assert.equal(result.results[0].authority.verified, true);
+    assert.equal(result.results[0].operationKey, mutationOperationKey(original[0]));
+    assert.deepEqual(document.requests, original);
+    for (const [claims, reason] of [
+      [{ explicitInstruction: false }, /explicit_instruction_required/],
+      [{ expiresAt: now - 60, issuedAt: now - 120 }, /expired/],
+      [{ scopeSha256: "0".repeat(64) }, /scope_mismatch/],
+      [{ scopeSha256: undefined }, /scope_hash_missing/],
+    ]) {
+      assert.match(run(claims).results[0].error, reason);
+      assert.deepEqual(events, ["authorize"]);
+    }
+    for (const edit of [
+      { action: "push_code" }, { head: "other" }, { repo: "other/widgets" }, { title: "Changed" },
+      { explicitInstruction: true, trustedWorkflowIntent: true },
+    ]) {
+      assert.throws(() => run({}, { requests: [{ ...original[0], ...edit }] }), /publication|pre_open/);
+      assert.deepEqual(events, []);
+    }
+  });
 });

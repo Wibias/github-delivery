@@ -143,6 +143,7 @@ export function executeMutationDocument({
     for (const request of requests) {
       if (isAlreadyCompleted(request)) continue;
       deps.planMutationWithAuthority(request, {
+        lockedCreatePr: request.action === "create_pr" && deps.lockedCreatePrKey === mutationOperationKey(request),
         env: effectiveEnv,
         readFile,
         ...executionContext(deps, request),
