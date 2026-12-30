@@ -226,6 +226,7 @@ export function planMutationWithAuthority(
     readFile = readFileSync,
     config = undefined,
     trustedWorkflowIntent = false,
+    lockedCreatePr = false,
     trustedExactTextConfirmation = false,
   } = {},
 ) {
@@ -242,7 +243,13 @@ export function planMutationWithAuthority(
     trustedWorkflowIntent: trustedWorkflowIntent === true,
     trustedExactTextConfirmation: trustedExactTextConfirmation === true,
   };
-  return planWithAuthorityOptions(request, options);
+  const routedDraft = options.authorityMode === "high-assurance" &&
+    lockedCreatePr === true && options.trustedWorkflowIntent &&
+    request.action === "create_pr" && request.draft === true && !request.authorityGrant;
+  return planWithAuthorityOptions(
+    routedDraft ? { ...request, explicitInstruction: true } : request,
+    options,
+  );
 }
 
 export function reconcileAttemptedMerge({ planned, runner } = {}) {

@@ -458,3 +458,52 @@ test("same-plan retry consumes only the locked completed push and rechecks the P
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("local push and draft need both the locked operation and controller intent before approval", t => {
+  const directory = mkdtempSync(join(tmpdir(), "gd-local-approval-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "controller.json");
+  const current = completeHygiene(createDeliveryWorkflowController({
+    workflow: "create-pr-from-local-work", repo: "acme/widgets", baseSha: BASE, headSha: HEAD,
+    graph: GRAPH, startPhase: "PREOPEN_GATE",
+  }));
+  current.recordPreOpenGate(readyGate());
+  current.transition("OPEN_PR");
+  writeDeliveryWorkflowCheckpoint(path, current.snapshot());
+  const document = publicationPlan(path, HEAD, { verifyAfterPush: true });
+  lockCreatePrPublicationPlanCheckpoint({ path, plan: document });
+  const locked = prepareLockedPublication({ path, requests: document.requests });
+  const approvals = [];
+  const run = overrides => executeMutationDocument({
+    document,
+    execute: true,
+    env: { GITHUB_DELIVERY_AUTHORITY_MODE: "high-assurance" },
+    runner: () => assert.fail("no command before approval"),
+    dependencies: {
+      ...locked,
+      executionContextForRequest: request => mutationExecutionContextFromCheckpoint({ path, request }),
+      authorizeBatchSync(requests) {
+        approvals.push(requests);
+        throw new Error("approval_denied");
+      },
+      ...overrides,
+    },
+  });
+
+  assert.throws(() => run({ executionContextForRequest: () => ({}) }), /explicit_instruction_required/);
+  assert.throws(() => run({ lockedCreatePrKey: "other" }), /explicit_instruction_required/);
+  assert.deepEqual(approvals, []);
+  assert.throws(() => run(), /approval_denied/);
+  assert.deepEqual(approvals, [document.requests]);
+  assert.throws(() => run({ authorizeBatchSync: () => ({ grants: [] }) }), /grant_count_mismatch/);
+
+  const snapshot = readDeliveryWorkflowCheckpoint(path);
+  snapshot.mutationAuthorizations = snapshot.mutationAuthorizations.filter(
+    entry => entry.operationKey !== locked.lockedCreatePrKey,
+  );
+  writeDeliveryWorkflowCheckpoint(path, snapshot);
+  assert.throws(() => run(), /mutation_workflow_intent_operation_mismatch/);
+  writeDeliveryWorkflowCheckpoint(path, { ...snapshot, phase: "PREOPEN_GATE" });
+  assert.throws(() => run(), /pre_open_publication_phase_invalid/);
+  assert.equal(approvals.length, 1);
+});
