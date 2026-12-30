@@ -153,6 +153,7 @@ export function normalizeCreatePrPublicationPlanLock(value) {
       kind: "github-delivery/create-pr-publication-plan-lock",
       mode,
       headSha: value.headSha ? String(value.headSha) : null,
+      ...(value.pushRemote ? { pushRemote: value.pushRemote } : {}),
       operationKeys: {
         push_code: pushKey,
         create_pr: createKey,
@@ -280,6 +281,7 @@ export function createPrPublicationPlanLock(plan, { headSha = null, now = Date.n
     kind: "github-delivery/create-pr-publication-plan-lock",
     mode,
     headSha: headSha ? String(headSha) : String(byAction.get("push_code")?.newTip || "") || null,
+    ...(!createRequest.publishedHead ? { pushRemote: byAction.get("push_code").remote } : {}),
     operationKeys: Object.fromEntries(
       ACTIONS.map((action) => [action, mutationOperationKey(byAction.get(action))]),
     ),

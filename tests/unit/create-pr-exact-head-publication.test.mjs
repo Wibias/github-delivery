@@ -69,8 +69,8 @@ function readyGate(overrides = {}) {
   };
 }
 
-function checkpointSnapshot({ hygiene = true, gate = true, forceOpen = false } = {}) {
-  const profile = resolveDeliveryWorkflowProfile("create-pr-from-local-work");
+function checkpointSnapshot({ hygiene = true, gate = true, forceOpen = false, workflow = "create-pr-from-local-work" } = {}) {
+  const profile = resolveDeliveryWorkflowProfile(workflow);
   const current = createDeliveryWorkflowController({
     workflow: profile.workflow,
     repo: REPO,
@@ -116,7 +116,7 @@ function exactPlan(checkpoint, overrides = {}) {
   });
 }
 
-function pushPlan(checkpoint, overrides = {}) {
+function pushPlan(checkpoint, overrides = {}, verifyAfterPush = false) {
   return buildCreatePrPublicationPlan({
     repo: REPO,
     remote: "origin",
@@ -130,7 +130,7 @@ function pushPlan(checkpoint, overrides = {}) {
     idempotencyKey: "create-pr-feature-widgets",
     checkpoint,
     ...overrides,
-  });
+  }, { verifyAfterPush });
 }
 
 function runner({
@@ -601,10 +601,61 @@ test("replan rejects missing reason, missing evidence, receipts, and changed eff
   });
 });
 
+test("issue replan keeps the reviewed branch and push remote", () => withTemp(directory => {
+  const snapshot = checkpointSnapshot({ workflow: "create-pr-for-issue" });
+  const path = writeCheckpoint(directory, snapshot);
+  lockCreatePrPublicationPlanCheckpoint({ path, plan: pushPlan(path) });
+  const replan = overrides => replanCreatePrPublicationPlanCheckpoint({
+    path, plan: exactPlan(path, overrides), reason: "remote exact",
+  });
+  const locked = readDeliveryWorkflowCheckpoint(path);
+  const legacy = structuredClone(locked);
+  delete legacy.publicationPlan.pushRemote;
+  writeDeliveryWorkflowCheckpoint(path, legacy);
+  assert.throws(() => replan({}), /scope_mismatch/);
+  writeDeliveryWorkflowCheckpoint(path, {
+    ...locked, preOpenGate: { ...locked.preOpenGate, headRef: HEAD },
+  });
+  assert.throws(() => replan({}), /pre_open_evidence_scope_mismatch/);
+  writeDeliveryWorkflowCheckpoint(path, locked);
+  assert.throws(() => replan({ remote: "other" }), /scope_mismatch/);
+  assert.throws(() => replan({ title: "Changed" }), /scope_mismatch/);
+  assert.equal(replan({}).mode, "already-published");
+}));
+
+test("exact-head replan rejects changed evidence or draft identity without replacing the lock", () => withTemp(directory => {
+  const snapshot = checkpointSnapshot();
+  snapshot.preOpenGate.headRef = HEAD;
+  const path = writeCheckpoint(directory, snapshot);
+  lockCreatePrPublicationPlanCheckpoint({ path, plan: pushPlan(path, {}, true) });
+  const locked = readDeliveryWorkflowCheckpoint(path);
+  const replan = plan => replanCreatePrPublicationPlanCheckpoint({ path, plan, reason: "remote exact" });
+  for (const change of [
+    { branch: "other" }, { remote: "other" }, { base: "other" }, { publishedSha: MOVED },
+    { title: "Changed" }, { body: "Changed" }, { idempotencyKey: "another" }, { repo: "other/widgets" },
+  ]) {
+    assert.throws(() => replan(exactPlan(path, change)), /mismatch/);
+    assert.deepEqual(readDeliveryWorkflowCheckpoint(path), locked);
+  }
+  for (const field of ["actor", "idempotencyMarker"]) {
+    const plan = exactPlan(path);
+    plan.requests[0][field] = "other";
+    assert.throws(() => replan(plan), /scope_mismatch/);
+  }
+  for (const change of [{ headRef: MOVED }, { headRef: "other" }, { headRef: "" }, { baseSha: MOVED }]) {
+    const changed = { ...locked, preOpenGate: { ...locked.preOpenGate, ...change } };
+    writeDeliveryWorkflowCheckpoint(path, changed);
+    assert.throws(() => replan(exactPlan(path)), /mismatch/);
+    assert.deepEqual(readDeliveryWorkflowCheckpoint(path), changed);
+  }
+}));
+
 test("planner CLI applies the explicit replan transition", () => {
   withTemp((directory) => {
-    const path = writeCheckpoint(directory, checkpointSnapshot());
-    lockCreatePrPublicationPlanCheckpoint({ path, plan: pushPlan(path) });
+    const current = checkpointSnapshot();
+    current.preOpenGate.headRef = HEAD;
+    const path = writeCheckpoint(directory, current);
+    lockCreatePrPublicationPlanCheckpoint({ path, plan: pushPlan(path, {}, true) });
     const input = join(directory, "plan.json");
     writeFileSync(input, JSON.stringify({
       publicationMode: "already-published",

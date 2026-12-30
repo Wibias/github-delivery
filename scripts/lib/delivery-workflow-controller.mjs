@@ -248,9 +248,11 @@ export function assertPreOpenPublicationEvidence(snapshot, request = null) {
     // Local-work gates bind headRef to the exact commit SHA; issue-work gates
     // bind it to the head branch. Only compare branch names when that is what
     // the gate recorded; the SHA identity is already checked above.
-    const gateHeadRefIsSha = /^[0-9a-f]{40,64}$/i.test(gateHeadRef);
+    const gateHeadRefIsSha = snapshot.workflow === "create-pr-from-local-work" &&
+      /^[0-9a-f]{40,64}$/i.test(gateHeadRef);
     if (
       (request?.base && gate.baseRef && String(request.base) !== String(gate.baseRef)) ||
+      (gateHeadRefIsSha && !sameIdentity(gateHeadRef, gate.headSha)) ||
       (requestBranch && gateHeadRef && !gateHeadRefIsSha && requestBranch !== gateHeadRef) ||
       (request?.publishedHead && !sameIdentity(request.publishedHead.sha, gate.headSha))
     ) {

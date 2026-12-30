@@ -263,15 +263,15 @@ export function replanCreatePrPublicationPlanCheckpoint({
     if (!sameIdentity(next.publishedHead.sha, snapshot.headSha)) {
       throw new Error("create_pr_publication_replan_head_mismatch");
     }
-    const createRequest = Array.isArray(plan?.requests) ? plan.requests[0] : null;
-    if (
-      !createRequest ||
-      !sameIdentity(createRequest.repo, snapshot.repo) ||
-      String(createRequest.base || "") !== String(gate.baseRef || "") ||
-      next.publishedHead.branch !== String(gate.headRef || "")
-    ) {
+    const [create] = plan.requests;
+    const { publishedHead, ...withoutHead } = create;
+    const matchesOriginal = next.operationKeys.create_pr === existing.operationKeys.create_pr ||
+      (existing.pushRemote === publishedHead.remote &&
+        mutationOperationKey(withoutHead) === existing.operationKeys.create_pr);
+    if (!gate.headRef || !gate.baseRef || !matchesOriginal) {
       throw new Error("create_pr_publication_replan_scope_mismatch");
     }
+    assertPreOpenPublicationEvidence(snapshot, create);
   }
   const receipts = normalizeCreatePrPublicationReceipts(snapshot.publicationReceipts);
   if (Object.keys(receipts).length > 0) {

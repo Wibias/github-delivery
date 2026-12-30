@@ -4,6 +4,12 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.14.5] - 2026-12-30
+
+### Fixed
+
+- Replanning a draft for an already published head now checks local commit references against the reviewed SHA and branch references against the branch name. The original draft and remote must match, and recorded publication receipts still block the transition.
+
 ## [1.14.4] - 2026-12-30
 
 ### Fixed
