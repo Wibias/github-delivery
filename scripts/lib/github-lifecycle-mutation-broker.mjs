@@ -386,6 +386,7 @@ export function executeLifecycleMutationRequest({
   let status = "succeeded";
   let verification;
   if (plan.action === "push_code") {
+    store.prepareConsume?.({ repo: plan.request.repo, remote: plan.request.remote, branch: plan.request.branch }, plan.request.originalLocalTip);
     const verificationStore = pushVerificationStore(plan, store);
     const writeResult = runCommand(runner, plan.command);
     if (uncertainSpawn(writeResult)) {

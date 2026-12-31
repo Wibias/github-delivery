@@ -4,6 +4,12 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.14.6] - 2026-12-30
+
+### Fixed
+
+- Exact branch publication no longer opens a rewrite-baseline lock when the canonical store namespace is positively empty. Existing or ambiguous state still requires the normal lock and compare-and-swap; the broker checks that cleanup can acquire its lock before pushing when state exists. Unreadable state remains a failure.
+
 ## [1.14.5] - 2026-12-30
 
 ### Fixed
