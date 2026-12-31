@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { lockSuccessor } from "./lib/publication-recovery.mjs";
 import { buildCreatePrPublicationPlan } from "./lib/create-pr-publication-plan.mjs";
 import { readDeliveryWorkflowCheckpoint } from "./lib/delivery-workflow-controller.mjs";
 import { isDirectInvocation } from "./lib/direct-invocation.mjs";
@@ -11,13 +12,14 @@ import {
 } from "./lib/mutation-checkpoint.mjs";
 
 const USAGE =
-  "Usage: node scripts/create-pr-publication-plan.mjs --input FILE [--output FILE] [--replan --reason TEXT]";
+  "Usage: node scripts/create-pr-publication-plan.mjs --input FILE [--output FILE] [--replan --reason TEXT | --recover-from PRIOR_PLAN]";
 
 function parseArgs(argv) {
   let input = null;
   let output = null;
   let replan = false;
   let reason = null;
+  let previous = null;
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (value === "--input") {
@@ -26,6 +28,9 @@ function parseArgs(argv) {
     } else if (value === "--output") {
       output = argv[++index];
       if (!output) throw new Error("--output requires a file path");
+    } else if (value === "--recover-from") {
+      previous = JSON.parse(readFileSync(argv[++index], "utf8"));
+      if (!previous?.execute?.checkpoint) throw new Error("publication_recovery_plan_required");
     } else if (value === "--replan") {
       replan = true;
     } else if (value === "--reason") {
@@ -39,6 +44,7 @@ function parseArgs(argv) {
   return {
     input: resolve(input),
     output: output ? resolve(output) : null,
+    previous,
     replan,
     reason,
   };
@@ -56,7 +62,10 @@ async function main() {
   const plan = planFromFile(args.input);
   const checkpoint = String(plan?.execute?.checkpoint || "").trim();
   if (!checkpoint) throw new Error("create_pr_publication_checkpoint_required");
-  if (args.replan) {
+  if (args.previous) {
+    if (args.replan || args.reason) throw new Error("publication_recovery_replan_conflict");
+    lockSuccessor({ previous: args.previous, plan });
+  } else if (args.replan) {
     replanCreatePrPublicationPlanCheckpoint({
       path: resolve(checkpoint),
       plan,

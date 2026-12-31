@@ -226,7 +226,7 @@ export function executeMutationDocument({
         operationKey,
       };
       results.push(failed);
-      deps.onReceipt?.(failed);
+      deps.onReceipt?.(failed, error);
       break;
     }
   }

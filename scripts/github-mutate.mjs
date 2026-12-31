@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 
+import { recordDivergence, startSuccessor } from "./lib/publication-recovery.mjs";
+import { withExclusiveInstallLock } from "./lib/install-lock.mjs";
 import { runGitHubCommandWithRetry } from "./lib/github-retry.mjs";
 import {
   executeMutationDocument,
@@ -89,23 +91,35 @@ function completedKeysFromAudit(auditPath) {
   return keys;
 }
 
-try {
-  const args = parseArgs(process.argv.slice(2));
+function execute(args) {
   const document = JSON.parse(readFileSync(args.requestPath, "utf8"));
+  const requests = requestsFromMutationDocument(document).requests;
   const locked = args.execute && args.checkpointPath
     ? prepareLockedPublication({
       path: args.checkpointPath,
-      requests: requestsFromMutationDocument(document).requests,
+      requests,
     })
     : null;
+  const guard = locked && startSuccessor(args.checkpointPath, requests);
+  let success;
   const output = executeMutationDocument({
     document,
     execute: args.execute,
-    runner: mutationRunner,
+    runner(command, argv, options) {
+      if (guard && command === "git" && argv[0] === "push") guard("push_code", mutationRunner);
+      if (guard && command === "gh" && argv.includes("POST")) guard("create_pr", mutationRunner);
+      return mutationRunner(command, argv, options);
+    },
     dependencies: {
       lockedCreatePrKey: locked?.lockedCreatePrKey,
       completedOperationKeys: locked?.completedOperationKeys ?? completedKeysFromAudit(args.auditPath),
       beforeRequest(request) {
+        if (guard) {
+          if (request.action === "create_pr" && success?.status !== "succeeded") {
+            throw new Error("publication_recovery_push_unconfirmed");
+          }
+          guard(request.action, mutationRunner);
+        }
         if (locked && ["push_code", "create_pr"].includes(request.action) &&
             resolveRemoteBranchHead(locked.remote, locked.base).toLowerCase() !== locked.baseSha.toLowerCase()) {
           throw new Error("create_pr_publication_base_moved: rerun Pre-open against the current target branch");
@@ -117,7 +131,11 @@ try {
           request,
         });
       },
-      onReceipt(receipt) {
+      onReceipt(receipt, error) {
+        if (locked && error && !guard) {
+          recordDivergence({ path: args.checkpointPath, requests, success, failed: receipt, error });
+        }
+        if (receipt.action === "push_code") success = receipt;
         if (locked && !receipt.skipped && mutationReceiptCompleted(receipt)) {
           reconcileMutationCheckpoint({ path: args.checkpointPath, output: receipt });
         }
@@ -135,6 +153,13 @@ try {
   }
   process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
   if (output?.partialFailure) process.exitCode = 2;
+}
+
+try {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.execute && args.checkpointPath) {
+    withExclusiveInstallLock(realpathSync(args.checkpointPath) + ".publication.lock", () => execute(args));
+  } else execute(args);
 } catch (error) {
   console.error(String(error?.message || error));
   process.exit(2);

@@ -4,7 +4,7 @@ import { executeMutationWithAuthority } from "../../scripts/lib/mutation-executi
 import { commentProof } from "../fixtures/comment-review-proof.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -850,3 +850,169 @@ test("locked local OPEN_PR preflights intent but only a scoped grant can create 
     }
   });
 });
+
+function successorSnapshot() {
+  const fresh = checkpointSnapshot();
+  fresh.headSha = MOVED;
+  fresh.preOpenGate.headSha = MOVED;
+  fresh.preOpenGate.diffIdentity = "sha256:" + "e".repeat(64);
+  for (const pass of Object.values(fresh.hygienePasses)) pass.headSha = MOVED;
+  fresh.hygienePasses.noComments.commentReview = commentProof({ headSha: MOVED, runId: "fresh" });
+  return fresh;
+}
+
+test("only a typed pre-write divergence can bind one fresh reviewed successor", async () => {
+  const { recordDivergence, lockSuccessor, startSuccessor } = await import("../../scripts/lib/publication-recovery.mjs");
+  withTemp(directory => {
+    const path = writeCheckpoint(directory, checkpointSnapshot());
+    const plan = pushPlan(path, {}, true);
+    lockCreatePrPublicationPlanCheckpoint({ path, plan });
+    const [push, create] = plan.requests;
+    const success = { action: "push_code", executed: true, verification: HEAD, status: "succeeded", operationKey: mutationOperationKey(push) };
+    reconcileMutationCheckpoint({ path, output: success });
+    const failed = { action: "create_pr", operationKey: mutationOperationKey(create), status: "failed" };
+    const nextPath = join(directory, "fresh.json");
+    writeDeliveryWorkflowCheckpoint(nextPath, successorSnapshot());
+    const next = pushPlan(nextPath, { expectedRemoteTip: HEAD, originalLocalTip: MOVED,
+      newTip: MOVED, idempotencyKey: "fresh" }, true);
+    const lock = (candidate = next) => lockSuccessor({ previous: plan, plan: candidate });
+    const record = error => recordDivergence({ path, requests: plan.requests, success, failed, error });
+    record(new Error("published_head_not_descendant: diverged"));
+    assert.throws(() => lock(), /recovery/);
+    assert.throws(() => verifyPublishedHead({ request: create, runner: runner({ ancestry: "diverged" }) }),
+      error => { record(error); return true; });
+    assert.throws(() => prepareLockedPublication({ path, requests: plan.requests }), /recovery/);
+    const sealed = readDeliveryWorkflowCheckpoint(path);
+    for (const phase of ["post_write", "unknown", undefined]) {
+      const invalid = structuredClone(sealed);
+      invalid.publicationRecovery.phase = phase;
+      writeDeliveryWorkflowCheckpoint(path, invalid);
+      assert.throws(() => lock(), /recovery/);
+    }
+    const invalid = structuredClone(sealed);
+    invalid.publicationReceipts.push_code.operationKey = "wrong-operation";
+    writeDeliveryWorkflowCheckpoint(path, invalid);
+    assert.throws(() => lock(), /recovery/);
+    writeDeliveryWorkflowCheckpoint(path, sealed);
+    for (const edit of [{ title: "bad" }, { body: "bad" }, { repo: "other/widgets" }, { draft: false },
+      { head: "wrong" }, { base: "other" }, { idempotencyKey: create.idempotencyKey }]) {
+      const altered = structuredClone(next);
+      Object.assign(altered.requests[1], edit);
+      assert.throws(() => lock(altered));
+    }
+    lock();
+    assert.throws(() => lock());
+    const start = () => startSuccessor(nextPath, next.requests);
+    const bound = readDeliveryWorkflowCheckpoint(nextPath);
+    const stale = structuredClone(bound);
+    stale.preOpenGate.diffIdentity = "sha256:" + "f".repeat(64);
+    writeDeliveryWorkflowCheckpoint(nextPath, stale);
+    assert.throws(start, /recovery/);
+    writeDeliveryWorkflowCheckpoint(nextPath, bound);
+    assert.throws(() => startSuccessor(nextPath, plan.requests));
+    const guard = start();
+    assert.throws(start, /recovery/);
+    function check({ pages = [[]], actor = "agent", tip = HEAD, base = BASE, ff = true, after = false } = {}) {
+      guard(after ? "create_pr" : "push_code", (cmd, args) => {
+        if (args[1] === "user") return { status: 0, stdout: actor };
+        if (args[1]?.includes("/pulls?")) {
+          assert.ok(args.includes("--paginate") && args.includes("--slurp") && args[1].includes("state=all"));
+          return { status: 0, stdout: JSON.stringify(pages) };
+        }
+        if (args[0] === "merge-base") return { status: ff ? 0 : 1 };
+        if (args[0] === "rev-parse") return { status: 0, stdout: MOVED };
+        return runner({ branchSha: tip, baseSha: base })(cmd, args);
+      });
+    }
+    for (const bad of [{ actor: "other" }, { tip: MOVED }, { base: HEAD }, { ff: false },
+      { pages: [] }, { pages: [[], [{ state: "closed" }]] }, { pages: [[{}]] }, { pages: [null] }]) {
+      assert.throws(() => check(bad));
+    }
+    check();
+    assert.throws(() => check({ after: true }));
+    assert.throws(() => check({ after: true, tip: MOVED, pages: [[{}]] }));
+    check({ after: true, tip: MOVED });
+    assert.equal(readDeliveryWorkflowCheckpoint(path).publicationReceipts.push_code.status, "succeeded");
+  });
+});
+
+for (const outcome of ["success", "interrupted-push", "interrupted-post", "closed-pr", "moved-base"]) {
+  test(`publication CLI restricts the successor to one attempt (${outcome})`, { skip: process.platform === "win32" }, () => {
+    exerciseSuccessor(outcome);
+  });
+}
+
+function exerciseSuccessor(outcome) {
+  withTemp(directory => {
+    const path = writeCheckpoint(directory, checkpointSnapshot());
+    const plan = pushPlan(path, { expectedRemoteTip: "absent" }, true);
+    lockCreatePrPublicationPlanCheckpoint({ path, plan });
+    const nextPath = join(directory, "next.json");
+    writeDeliveryWorkflowCheckpoint(nextPath, successorSnapshot());
+    const env = { ...process.env, PATH: directory + ":" + process.env.PATH,
+      HOME: directory, GITHUB_DELIVERY_AUTHORITY_MODE: "off" };
+    const cli = (script, args) => spawnSync(process.execPath, [join(PLANNER, "..", script), ...args],
+      { cwd: directory, env, encoding: "utf8" });
+    const execute = (file, checkpoint) => cli("github-mutate.mjs",
+      ["--request", file, "--execute", "--checkpoint", checkpoint, "--audit", "audit"]);
+    writeFileSync(join(directory, "prior"), JSON.stringify(plan));
+    writeFileSync(join(directory, "git"), `#!/bin/sh
+case "$1" in
+  check-ref-format|merge-base) exit 0 ;;
+  rev-parse) echo ${MOVED} ;;
+  remote) echo https://github.com/acme/widgets.git ;;
+  ls-remote)
+    if [ "$OUTCOME" = moved-base ] && [ "$4" = refs/heads/main ]; then echo "${HEAD} $4"
+    elif [ "$4" = refs/heads/main ]; then echo "${BASE} $4"
+    elif [ -f tip ]; then echo "$(cat tip) $4"; fi ;;
+  push)
+    echo "$*" >>writes
+    if [ "$OUTCOME" = interrupted-push ]; then kill -TERM $$; fi
+    echo "${'$'}{4%%:*}" >tip ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(join(directory, "gh"), `#!/bin/sh
+case "$2" in
+  user) echo agent ;;
+  repos/acme/widgets) echo '{"full_name":"acme/widgets","html_url":"https://github.com/acme/widgets"}' ;;
+  */compare/*) if [ "$(cat tip)" = "${HEAD}" ]; then echo diverged; else echo ahead; fi ;;
+  */pulls)
+    echo POST >>writes
+    cat >post
+    if [ "$OUTCOME" = interrupted-post ]; then kill -TERM $$; fi
+    echo https://github.com/acme/widgets/pull/42 ;;
+  */pulls*)
+    if [ "$OUTCOME" = closed-pr ]; then echo '[[],[{"state":"closed"}]]'
+    elif [ -f post ]; then
+      node -e 'const {body,title}=JSON.parse(require("fs").readFileSync("post"));const repo={full_name:"acme/widgets"}; console.log(JSON.stringify([[{body,title,id:42,number:42,html_url:"https://github.com/acme/widgets/pull/42",state:"open",draft:true,user:{login:"agent"},head:{repo,ref:"${BRANCH}",sha:"${MOVED}"},base:{repo,ref:"main",sha:"${BASE}"}}]]))'
+    else echo '[[]]'; fi ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    const first = execute("prior", path);
+    assert.equal(first.status, 2);
+    const failure = JSON.parse(first.stdout || first.stderr).results[1];
+    assert.equal(failure.preWrite?.phase, "pre_write_diverged", first.stdout);
+    assert.equal(execute("prior", path).status, 2);
+    writeFileSync(join(directory, "input"), JSON.stringify({ checkpoint: nextPath, repo: REPO,
+      remote: "origin", branch: BRANCH, base: BASE_REF, expectedRemoteTip: HEAD,
+      newTip: MOVED, originalLocalTip: MOVED, title: "Fix widgets", body: "Body", idempotencyKey: "new" }));
+    const locked = cli("create-pr-publication-plan.mjs", ["--input", "input", "--recover-from", "prior", "--output", "next"]);
+    assert.equal(locked.status, 0, locked.stderr);
+    env.OUTCOME = outcome;
+    const result = execute("next", nextPath);
+    assert.equal(result.status, outcome === "success" ? 0 : 2, result.stdout + result.stderr);
+    assert.equal(execute("next", nextPath).status, 2);
+    const writes = readFileSync(join(directory, "writes"), "utf8").trim().split("\n");
+    const expectedCount = { "closed-pr": 1, "moved-base": 1, "interrupted-push": 2, "interrupted-post": 3, success: 3 };
+    assert.equal(writes.length, expectedCount[outcome]);
+    if (outcome !== "success") {
+      assert.throws(() => assertCreatePrPublicationComplete(readDeliveryWorkflowCheckpoint(nextPath)));
+      return;
+    }
+    assert.equal(writes[1], `push --force-with-lease=refs/heads/${BRANCH}:${HEAD} origin ${MOVED}:refs/heads/${BRANCH}`);
+    assert.equal(writes[2], "POST");
+    assertCreatePrPublicationComplete(readDeliveryWorkflowCheckpoint(nextPath));
+  });
+}

@@ -332,6 +332,7 @@ export function createDeliveryWorkflowController(options = {}) {
       hygienePasses: structuredClone(hygienePasses),
       publicationPlan: publicationPlan ? structuredClone(publicationPlan) : null,
       publicationReceipts: structuredClone(publicationReceipts),
+      ...(snapshot?.publicationRecovery ? { publicationRecovery: structuredClone(snapshot.publicationRecovery) } : {}),
       phase,
       nextAction: nextActionForPhase(phase),
       graph,
