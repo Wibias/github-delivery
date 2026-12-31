@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -62,8 +64,8 @@ function repoIdentityResult() {
   };
 }
 
-function statefulPushRunner() {
-  let remoteTip = OLD;
+function statefulPushRunner({ initialTip = OLD, ancestor = false } = {}) {
+  let remoteTip = initialTip;
   let pushCount = 0;
   return {
     runner(command, args) {
@@ -77,12 +79,12 @@ function statefulPushRunner() {
       if (command === "git" && args[0] === "ls-remote") {
         return {
           status: 0,
-          stdout: `${remoteTip}\trefs/heads/${SCOPE.branch}\n`,
+          stdout: remoteTip === "absent" ? "" : `${remoteTip}\trefs/heads/${SCOPE.branch}\n`,
           stderr: "",
         };
       }
       if (command === "git" && args[0] === "merge-base") {
-        return { status: 1, stdout: "", stderr: "" };
+        return { status: ancestor ? 0 : 1, stdout: "", stderr: "" };
       }
       if (command === "git" && args[0] === "rev-parse") {
         return { status: 0, stdout: `${BASELINE}\n`, stderr: "" };
@@ -213,4 +215,84 @@ test("file baseline CAS round trip uses native filesystem semantics", () => {
   assert.equal(store.read(SCOPE), BASELINE);
   assert.equal(store.consume(SCOPE, BASELINE), BASELINE);
   assert.equal(store.read(SCOPE), null);
+});
+
+function withReadOnlyLock(t, filePath, fn) {
+  const open = fs.openSync;
+  const mock = t.mock.method(fs, "openSync", (path, ...args) => {
+    if (path === `${filePath}.lock`) throw Object.assign(new Error("EROFS: read-only file system"), { code: "EROFS" });
+    return open(path, ...args);
+  });
+  syncBuiltinESMExports();
+  try { return fn(); }
+  finally { mock.mock.restore(); syncBuiltinESMExports(); }
+}
+
+for (const initialTip of ["absent", OLD]) {
+  test(`ordinary push from ${initialTip === "absent" ? "new branch" : "fast-forward"} converges with a read-only empty baseline namespace`, t => {
+    const root = tempFixture("gd-empty-readonly-push-");
+    const filePath = join(root, "rewrite-baselines.json");
+    const store = createFileRewriteBaselineStore({ path: filePath });
+    const remote = statefulPushRunner({ initialTip, ancestor: true });
+    const request = { ...pushRequest(), expectedRemoteTip: initialTip, forceWithLease: false };
+    withReadOnlyLock(t, filePath, () => {
+      const output = executeLifecycleMutationRequest({ request, execute: true, requireTrustedAuthority: false, runner: remote.runner, baselineStore: store });
+      assert.equal(output.status, "succeeded");
+      assert.equal(output.verification, NEW);
+      assert.equal(remote.pushCount(), 1);
+      const retry = executeLifecycleMutationRequest({ request, execute: true, requireTrustedAuthority: false, runner: remote.runner, baselineStore: store });
+      assert.equal(retry.status, "already_applied");
+      assert.equal(retry.verification, NEW);
+      assert.equal(remote.pushCount(), 1);
+    });
+    assert.deepEqual(fs.readdirSync(root), []);
+  });
+}
+
+test("read-only existing baseline rejects before remote mutation and remains recorded", t => {
+  const root = tempFixture("gd-existing-readonly-push-");
+  const filePath = join(root, "rewrite-baselines.json");
+  const store = createFileRewriteBaselineStore({ path: filePath });
+  store.create(SCOPE, BASELINE);
+  const remote = statefulPushRunner();
+  withReadOnlyLock(t, filePath, () => {
+    assert.throws(() => executeLifecycleMutationRequest({ request: pushRequest(), execute: true, requireTrustedAuthority: false, runner: remote.runner, baselineStore: store }), { code: "EROFS" });
+    assert.equal(remote.pushCount(), 0);
+    assert.equal(store.read(SCOPE), BASELINE);
+  });
+});
+
+
+test("corrupt legacy baseline blocks ordinary push before remote mutation", () => {
+  const root = tempFixture("gd-corrupt-push-");
+  const filePath = join(root, "rewrite-baselines.json");
+  fs.writeFileSync(filePath, "{");
+  const remote = statefulPushRunner({ initialTip: "absent" });
+  assert.throws(() => executeLifecycleMutationRequest({ request: { ...pushRequest(), expectedRemoteTip: "absent", forceWithLease: false }, execute: true, requireTrustedAuthority: false, runner: remote.runner, baselineStore: createFileRewriteBaselineStore({ path: filePath }) }), /rewrite_baseline_store_unreadable/);
+  assert.equal(remote.pushCount(), 0);
+  assert.equal(fs.readFileSync(filePath, "utf8"), "{");
+});
+
+test("an absent baseline does not authorize a non-fast-forward rewrite", () => {
+  const root = tempFixture("gd-no-rewrite-baseline-");
+  const remote = statefulPushRunner();
+  assert.throws(() => executeLifecycleMutationRequest({ request: pushRequest(), execute: true, requireTrustedAuthority: false, runner: remote.runner, baselineStore: createFileRewriteBaselineStore({ path: join(root, "rewrite-baselines.json") }) }), /original_local_tip_baseline_required/);
+  assert.equal(remote.pushCount(), 0);
+});
+
+
+test("read-only empty store still refuses recording a rewrite baseline", t => {
+  const root = tempFixture("gd-readonly-record-");
+  const filePath = join(root, "rewrite-baselines.json");
+  const store = createFileRewriteBaselineStore({ path: filePath });
+  const remote = statefulPushRunner();
+  const request = { schemaVersion: 1, action: "record_rewrite_baseline", mutationMode: "maintainer", explicitInstruction: true, ...SCOPE, originalLocalTip: BASELINE };
+  const runner = (command, args) => command === "git" && args[0] === "update-ref"
+    ? { status: 0, stdout: "", stderr: "" }
+    : remote.runner(command, args);
+  withReadOnlyLock(t, filePath, () => {
+    assert.throws(() => executeLifecycleMutationRequest({ request, execute: true, requireTrustedAuthority: false, runner, baselineStore: store }), { code: "EROFS" });
+    assert.equal(store.read(SCOPE), null);
+    assert.equal(remote.pushCount(), 0);
+  });
 });

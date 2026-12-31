@@ -152,15 +152,24 @@ function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function readStoreDirectory(filePath) {
+  try {
+    return readdirSync(dirname(filePath));
+  } catch (error) {
+    if (error?.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+function hasNoStoreFiles(filePath) {
+  const base = basename(filePath);
+  return !readStoreDirectory(filePath).some(name => name === base || name.startsWith(`${base}.`));
+}
+
 function listGenerationFiles(filePath) {
   const dir = dirname(filePath);
   const base = basename(filePath);
-  let names = [];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return [];
-  }
+  const names = readStoreDirectory(filePath);
   const matchName = new RegExp(`^${escapeRegExp(base)}\\.(\\d+)$`);
   const found = [];
   for (const name of names) {
@@ -321,10 +330,21 @@ export function createFileRewriteBaselineStore({
         return data[key];
       });
     },
+    prepareConsume(scope, expectedOriginalLocalTip) {
+      const key = rewriteBaselineScopeKey(scope);
+      // An entirely absent namespace needs no lock or write. Any existing
+      // generation, legacy file, staging file or lock requires the normal CAS.
+      if (hasNoStoreFiles(filePath)) return;
+      withStoreLock(lockPath, lockOptions, () => {
+        const value = readAll()[key];
+        if (value != null) assertConsumeExpected(exactSha(value, "original_local_tip_baseline"), expectedOriginalLocalTip);
+      });
+    },
     consume(scope, expectedOriginalLocalTip) {
+      const key = rewriteBaselineScopeKey(scope);
+      if (hasNoStoreFiles(filePath)) return null;
       return withStoreLock(lockPath, lockOptions, (lease) => {
         const data = readAll();
-        const key = rewriteBaselineScopeKey(scope);
         const value = data[key];
         if (value == null) return null;
         const sha = exactSha(value, "original_local_tip_baseline");

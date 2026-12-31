@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -455,3 +457,45 @@ test("stale lock takeover after the last ownership check cannot resurrect a cons
   assert.equal(store.read(scopeB), null);
 });
 
+
+
+test("an absent consume does not create its missing parent or lock", () => {
+  const root = tempFixture("gd-empty-consume-");
+  const parent = join(root, "not-created");
+  const store = createFileRewriteBaselineStore({ path: join(parent, "rewrite-baselines.json") });
+  store.prepareConsume(SCOPE, SHA);
+  assert.equal(store.consume(SCOPE, SHA), null);
+  assert.equal(existsSync(parent), false);
+  assert.throws(() => store.consume({ ...SCOPE, branch: "" }, SHA), /branch_required/);
+});
+
+test("directory access errors never masquerade as an empty namespace", () => {
+  const root = tempFixture("gd-inaccessible-consume-");
+  const parent = join(root, "not-a-directory");
+  writeFileSync(parent, "not a directory");
+  const store = createFileRewriteBaselineStore({ path: join(parent, "rewrite-baselines.json") });
+  assert.throws(() => store.prepareConsume(SCOPE, SHA), { code: "ENOTDIR" });
+  assert.throws(() => store.consume(SCOPE, SHA), { code: "ENOTDIR" });
+  assert.throws(() => store.read(SCOPE), { code: "ENOTDIR" });
+});
+
+test("an absent snapshot never consumes a baseline created after the observation", t => {
+  const root = tempFixture("gd-snapshot-consume-");
+  const path = join(root, "rewrite-baselines.json");
+  const store = createFileRewriteBaselineStore({ path });
+  const readdir = fs.readdirSync;
+  let observed = false;
+  const mock = t.mock.method(fs, "readdirSync", (dir, ...args) => {
+    const names = readdir(dir, ...args);
+    if (dir === root && !observed) {
+      observed = true;
+      store.create(SCOPE, SHA);
+    }
+    return names;
+  });
+  syncBuiltinESMExports();
+  try { assert.equal(store.consume(SCOPE, SHA), null); }
+  finally { mock.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(observed, true);
+  assert.equal(store.read(SCOPE), SHA);
+});
