@@ -1,3 +1,4 @@
+import { parseRemoteBranchHead } from "./branch-review-input.mjs";
 import { classifyCoveringPullRequests, normalizeCoveringPullPages } from "./covering-pr.mjs";
 import {
   assertContentPreservingRewrite,
@@ -374,6 +375,34 @@ function readRemoteHead(runner, remote, branch) {
   return row ? String(row.split(/\s+/)[0] || "").toLowerCase() : "absent";
 }
 
+export class PublishedHeadDiverged extends Error {
+  constructor(head, base, actor) {
+    super("published_head_not_descendant: diverged");
+    Object.assign(this, { head, base, actor });
+  }
+}
+
+export function verifyRecoveryBoundary({ push, create, actor, baseSha, action, runner }) {
+  const { remote, branch, repo, expectedRemoteTip, newTip } = push;
+  assertRemoteRepoIdentity(push, runner);
+  const tip = action === "push_code" ? expectedRemoteTip : newTip;
+  const remoteTip = name => {
+    const ref = "refs/heads/" + name;
+    return parseRemoteBranchHead(run(runner, ["git", "ls-remote", "--heads", remote, ref]), ref);
+  };
+  if (readAuthenticatedActor(runner) !== actor || run(runner, ["git", "rev-parse", "HEAD"]) !== newTip ||
+      !isAncestor(runner, expectedRemoteTip, newTip) || !isAncestor(runner, baseSha, newTip)) {
+    throw new Error("publication_recovery_identity_or_ancestry_changed");
+  }
+  const head = encodeURIComponent(repo.split("/")[0] + ":" + branch);
+  const pages = parseJson(run(runner, ["gh", "api", `repos/${repo}/pulls?state=all&per_page=100&head=${head}`,
+    "--method", "GET", "--paginate", "--slurp"]), "publication_recovery_invalid_pages");
+  if (!Array.isArray(pages) || pages.length !== 1 || !Array.isArray(pages[0]) || pages[0].length ||
+      remoteTip(create.base) !== baseSha || remoteTip(branch) !== tip) {
+    throw new Error("publication_recovery_pr_or_ref_changed");
+  }
+}
+
 export function verifyPublishedHead({ request, runner } = {}) {
   const scope = assertPublishedHeadScope(request);
   const repo = String(required(request.repo, "repo"));
@@ -402,6 +431,9 @@ export function verifyPublishedHead({ request, runner } = {}) {
       ".status",
     ]) || "",
   ).trim().toLowerCase();
+  if (ancestry === "diverged" && !request.forkRepo) {
+    throw new PublishedHeadDiverged(scope.sha, baseSha, readAuthenticatedActor(runner));
+  }
   if (ancestry !== "ahead" && ancestry !== "identical") {
     throw new Error(`published_head_not_descendant: ${ancestry || "unknown"}`);
   }

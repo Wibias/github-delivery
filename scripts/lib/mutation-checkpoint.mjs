@@ -208,6 +208,7 @@ export function replanCreatePrPublicationPlanCheckpoint({
   if (!["PREOPEN_GATE", "OPEN_PR"].includes(String(snapshot.phase || ""))) {
     throw new Error("create_pr_publication_plan_phase_invalid");
   }
+  if (snapshot.publicationRecovery) throw new Error("publication_recovery_hold");
   const existing = normalizeCreatePrPublicationPlanLock(snapshot.publicationPlan);
   if (!existing) throw new Error("create_pr_publication_plan_missing");
   const next = createPrPublicationPlanLock(plan, { headSha: snapshot.headSha, now });
@@ -297,10 +298,16 @@ export function replanCreatePrPublicationPlanCheckpoint({
 
 export function prepareLockedPublication({ path, requests } = {}) {
   if (!path) return null;
-  const snapshot = readDeliveryWorkflowCheckpoint(path);
+  return validatePublicationSnapshot(readDeliveryWorkflowCheckpoint(path), requests);
+}
+
+export function validatePublicationSnapshot(snapshot, requests) {
   const lock = normalizeCreatePrPublicationPlanLock(snapshot.publicationPlan);
   if (snapshot.workflow !== "create-pr-from-local-work" ||
       !requests.some((request) => PRE_OPEN_PUBLICATION_ACTIONS.has(request.action))) return null;
+  if (snapshot.publicationRecovery && snapshot.publicationRecovery.phase !== "successor") {
+    throw new Error("publication_recovery_hold");
+  }
   const actions = requests.map((request) => request.action).join(",");
   const expected = lock?.mode === "push" ? "push_code,create_pr" : "create_pr";
   const create = requests.at(-1);

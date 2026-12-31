@@ -4,6 +4,12 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.14.8] - 2026-12-31
+
+### Fixed
+
+- Allow one freshly reviewed fast-forward successor after a verified push and a broker-proven divergence before draft creation. Preserve prior receipts and stop on any existing PR, ambiguous outcome or changed publication scope.
+
 ## [1.14.7] - 2026-12-31
 
 ### Fixed
