@@ -411,7 +411,7 @@ export function executeLifecycleMutationRequest({
     }
   } else {
     stdout = runOrThrow(runner, plan.command);
-    verification = verifyLifecycleMutation({ request: plan.request, runner, baselineStore: store, expectedActor });
+    verification = verifyLifecycleMutation({ request: plan.request, runner, baselineStore: store, expectedActor, createdUrl: stdout });
   }
   if (plan.action === "create_issue") {
     verification = findExistingCreate({ request: plan.request, runner, expectedActor });
