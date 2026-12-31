@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { attachAuthorityGrants } from "./authority-batch.mjs";
+import { CreatePrBodyMismatch } from "./lifecycle-mutations.mjs";
 import { refreshExpectedHeads } from "./authority-head-refresh.mjs";
 import { authorizeBatchSync } from "./authority-host-client.mjs";
 import { canonicalJson } from "./authority-scope.mjs";
@@ -220,6 +221,7 @@ export function executeMutationDocument({
       const failed = {
         action: request.action,
         status: "failed",
+        ...(error instanceof CreatePrBodyMismatch ? { postcondition: error.postcondition } : {}),
         error: String(error?.message || error),
         operationKey,
       };

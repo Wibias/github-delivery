@@ -4,6 +4,12 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.14.7] - 2026-12-31
+
+### Fixed
+
+- Report the verified draft and failed body postcondition when GitHub returns changed text after creation. Keep publication incomplete and direct operators to read-only reconciliation.
+
 ## [1.14.6] - 2026-12-30
 
 ### Fixed

@@ -131,7 +131,7 @@ try {
   }
   if (locked && output.partialFailure && output.results.some((row) =>
     row.action === "push_code" && mutationReceiptCompleted(row))) {
-    output.resume = "Retry the same plan and checkpoint after correcting the PR error. The successful push is not repeated.";
+    output.resume = "Do not retry creation. Reconcile the PR read-only against the locked plan and checkpoint. The push is recorded.";
   }
   process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
   if (output?.partialFailure) process.exitCode = 2;

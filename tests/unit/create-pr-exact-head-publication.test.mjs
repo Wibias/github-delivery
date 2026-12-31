@@ -36,7 +36,7 @@ import {
   verifyLifecycleMutation,
 } from "../../scripts/lib/lifecycle-mutations.mjs";
 import { planLifecycleMutationRequest } from "../../scripts/lib/github-lifecycle-mutation-broker.mjs";
-import { executeMutationDocument, mutationOperationKey } from "../../scripts/lib/mutation-document-execution.mjs";
+import { executeMutationDocument, mutationOperationKey, mutationReceiptCompleted } from "../../scripts/lib/mutation-document-execution.mjs";
 
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
@@ -171,7 +171,7 @@ function runner({
       if (String(args[1]).includes("/pulls?state=all")) {
         return ok(JSON.stringify([[{ id: 42, number: 42, state: "open", draft: true, title: "Fix widgets", user: { login: "agent" }, html_url: "https://github.com/acme/widgets/pull/42", body: prBody,
           head: { ref: BRANCH, sha: prHeadSha, repo: { full_name: REPO } },
-          base: { ref: BASE_REF, repo: { full_name: REPO } } }]]));
+          base: { ref: BASE_REF, sha: BASE, repo: { full_name: REPO } } }]]));
       }
       if (String(args[1]).includes("/pulls?")) return ok(JSON.stringify([pulls]));
       if (String(args[1]).includes("/compare/")) return ok(`${ancestry}\n`);
@@ -741,9 +741,9 @@ test("locked local OPEN_PR preflights intent but only a scoped grant can create 
     const now = Math.floor(Date.now() / 1000);
     const events = [];
     let body;
-    function run(overrides = {}, plan = document) {
+    function run(overrides = {}, plan = document, { edit = text => text, existing, response, prHeadSha } = {}) {
       events.length = 0;
-      body = undefined;
+      body = existing;
       const locked = prepareLockedPublication({ path, requests: plan.requests });
       return executeMutationDocument({
         document: plan,
@@ -756,11 +756,11 @@ test("locked local OPEN_PR preflights intent but only a scoped grant can create 
         runner(command, args, options) {
           if (command === "gh" && args[1] === "repos/acme/widgets/pulls" && args.includes("POST")) {
             events.push("write");
-            body = JSON.parse(options.input).body;
-            return { status: 0, stdout: "https://github.com/acme/widgets/pull/42" };
+            body = edit(JSON.parse(options.input).body);
+            return response ?? { status: 0, stdout: "https://github.com/acme/widgets/pull/42" };
           }
           if (!body && String(args[1]).includes("/pulls?state=all")) return { status: 0, stdout: "[[]]" };
-          return runner({ prBody: body })(command, args);
+          return runner({ prBody: body, prHeadSha })(command, args);
         },
         dependencies: {
           ...locked,
@@ -797,6 +797,41 @@ test("locked local OPEN_PR preflights intent but only a scoped grant can create 
     assert.equal(result.results[0].authority.verified, true);
     assert.equal(result.results[0].operationKey, mutationOperationKey(original[0]));
     assert.deepEqual(document.requests, original);
+    assert.equal(result.results[0].status, "succeeded");
+    const suffix = "\n\n---\nClaude Code session [fixture](https://example.invalid/session)";
+    for (const [edit, drift] of [
+      [text => text + suffix, "appended_text"],
+      [text => text + "\nUnauthorized footer", "appended_text"],
+      [text => text.replace("Body", "Unauthorized edit"), "changed_body"],
+    ]) {
+      const failed = run({}, document, { edit });
+      assert.equal(failed.partialFailure, true);
+      assert.deepEqual(events, ["authorize", "redeem", "write"]);
+      const receipt = failed.results[0];
+      assert.equal(receipt.status, "failed");
+      assert.equal(mutationReceiptCompleted(receipt), false);
+      assert.deepEqual(receipt.postcondition, {
+        creation: "created", failed: "body_mismatch", drift, retryable: false,
+        number: 42, url: "https://github.com/acme/widgets/pull/42", draft: true,
+        head: BRANCH, headSha: HEAD, base: BASE_REF, baseSha: BASE,
+      }, receipt.error);
+      assert.ok(!JSON.stringify(receipt).includes("Unauthorized"));
+      const lookup = run({}, document, { existing: body });
+      assert.equal(lookup.results[0].postcondition.creation, "existing");
+      assert.equal(lookup.results[0].status, "failed");
+      assert.ok(!events.includes("write"));
+    }
+    for (const options of [
+      { edit: () => "missing marker" },
+      { edit: text => text + suffix, prHeadSha: MOVED },
+      { edit: text => text + suffix, response: { status: 0, stdout: "https://github.com/acme/widgets/pull/43" } },
+      { response: { status: null, signal: "SIGTERM" } },
+    ]) {
+      const failure = run({}, document, options).results[0];
+      assert.equal(failure.status, "failed");
+      assert.equal(failure.postcondition, undefined);
+      assert.equal(events.filter(event => event === "write").length, 1);
+    }
     for (const [claims, reason] of [
       [{ explicitInstruction: false }, /explicit_instruction_required/],
       [{ expiresAt: now - 60, issuedAt: now - 120 }, /expired/],

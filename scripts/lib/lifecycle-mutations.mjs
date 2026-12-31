@@ -581,8 +581,15 @@ export function preflightLifecycleMutation({ request, runner, baselineStore, pub
   return null;
 }
 
+export class CreatePrBodyMismatch extends Error {
+  constructor(postcondition) {
+    super(`create_pr_verification_failed:body_mismatch:do_not_retry ${JSON.stringify(postcondition)}`);
+    this.postcondition = postcondition;
+  }
+}
+
 // One record is the receipt for both retry recovery and post-write verification.
-export function readExactCreatedPull({ request, runner, expectedActor, required: requireMatch = false }) {
+export function readExactCreatedPull({ request, runner, expectedActor, createdUrl, required: requireMatch = false }) {
   const repo = restRepoIdentity(request.repo, "repo");
   const { owner, branch, intendedHeadRepo } = createPrHeadIdentity(request);
   const scope = request.publishedHead ? assertPublishedHeadScope(request) : null;
@@ -619,17 +626,30 @@ export function readExactCreatedPull({ request, runner, expectedActor, required:
       row.title !== request.title || typeof row.html_url !== "string" || !row.html_url) {
     throw new Error("create_pr_verification_failed:identity_or_draft_mismatch");
   }
-  assertPublishedMarkdown(String(row.body || ""), { expected: String(request.body) });
-  if (row.body !== request.body) throw new Error("create_pr_verification_failed:body_mismatch");
   if (scope) {
     const observed = exactSha(row.head?.sha, "create_pr_observed_head");
     if (observed !== scope.sha) throw new Error(`create_pr_head_mismatch: expected ${scope.sha}, observed ${observed}`);
   }
+  if (row.body !== request.body && scope && marker && request.body.endsWith(marker) &&
+      row.body.indexOf(marker) === row.body.lastIndexOf(marker) &&
+      row.html_url === `https://github.com/${repo}/pull/${row.number}` &&
+      (!requireMatch || createdUrl === row.html_url)) {
+    throw new CreatePrBodyMismatch({
+      creation: requireMatch ? "created" : "existing",
+      failed: "body_mismatch",
+      drift: row.body.startsWith(request.body) ? "appended_text" : "changed_body",
+      retryable: false,
+      number: row.number, url: row.html_url, draft: row.draft,
+      head: branch, headSha: scope.sha, base, baseSha: exactSha(row.base.sha, "create_pr_observed_base"),
+    });
+  }
+  assertPublishedMarkdown(String(row.body || ""), { expected: String(request.body) });
+  if (row.body !== request.body) throw new Error("create_pr_verification_failed:body_mismatch");
   return { id: row.id, number: row.number, url: row.html_url, body: row.body,
     ...(scope ? { headRefOid: scope.sha } : {}) };
 }
 
-export function verifyLifecycleMutation({ request, runner, baselineStore, expectedActor }) {
+export function verifyLifecycleMutation({ request, runner, baselineStore, expectedActor, createdUrl }) {
   if (request.action === "record_rewrite_baseline") {
     const remote = String(required(request.remote, "remote"));
     const branch = String(required(request.branch, "branch"));
@@ -690,7 +710,7 @@ export function verifyLifecycleMutation({ request, runner, baselineStore, expect
     return observed;
   }
   if (request.action === "create_pr") {
-    return readExactCreatedPull({ request, runner, expectedActor, required: true });
+    return readExactCreatedPull({ request, runner, expectedActor, createdUrl, required: true });
   }
   if (request.action === "create_issue") {
     assertPublishedMarkdown(String(required(request.body, "body")));
