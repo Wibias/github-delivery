@@ -295,13 +295,13 @@ export function routeShippingGithubPrompt(prompt, context = {}) {
   // Match a direct user clause following the PR references. A negative merge
   // instruction does not cancel a separately requested replacement closure.
   const direct = unquotedText(trustedRoutingText);
-  const close = /(?:^|[.;!]\s+)(?:please\s+)?close\s+#(\d+)\s+in favou?r of\s+#(\d+)(?:\s*[,—-]\s*(?:but\s+)?do not merge(?: it)?)?[.!]?\s*$/.exec(direct);
-  if (close && close[1] !== close[2]) {
-    const references = new Set([...direct.slice(0, close.index).matchAll(/\b(?:pr|pull request)\s*#?(\d+)\b/g)]
-      .map(match => match[1]));
-    if (references.has(close[1]) && references.has(close[2])) {
-      return result("references/supersede-pr.md", "maintainer", ["close_pr"]);
+  const close = /[.;!]\s+(?:please\s+)?close\s+#(\d+)\s+in favou?r of\s+#(\d+)(?:\s*[,—-]\s*(?:but\s+)?do not merge(?: it)?)?[.!]?\s*$/.exec(direct);
+  if (close) {
+    const pair = /^(?:pr|pull request)\s*#?(\d+)(?: is obsolete)?(?:[.;,]| and)\s+(?:pr|pull request)\s*#?(\d+)(?: carries the work)?$/.exec(direct.slice(0, close.index).trim());
+    if (!pair || pair[1] !== close[1] || pair[2] !== close[2] || close[1] === close[2]) {
+      return result("references/status.md", "read-only", []);
     }
+    return result("references/supersede-pr.md", "maintainer", ["close_pr"]);
   }
   if (isMergeDiscussion(text)) return result("references/status.md", "read-only", []);
 

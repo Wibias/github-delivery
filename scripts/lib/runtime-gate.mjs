@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { parseNullDelimitedNameStatus } from "./branch-review-input.mjs";
+import { readBranchNameStatus } from "./branch-review-input.mjs";
 import { boundedSpawnSync } from "./subprocess-policy.mjs";
 import { readRuntimeVerificationReceipt } from "../runtime-verification-receipt.mjs";
 
@@ -246,7 +246,7 @@ export function assertRuntimePublication(gate) {
   if (!binding.required) return;
   const { baseSha, headSha, repo: repository } = gate;
   const policies = [baseSha, headSha].map(sha => readProjectPolicy(sha));
-  const files = parseNullDelimitedNameStatus(git(["diff", "--name-status", "-z", baseSha + "..." + headSha]));
+  const files = readBranchNameStatus(baseSha, headSha);
   const fresh = runtimeGate({ repository, headSha, baseSha, policies, files, changedCount: gate.fileCount });
   if (fresh.decision !== "ready" || !fresh.approvalDigest || fresh.approvalDigest !== binding.approvalDigest) {
     throw new Error("pre_open_runtime_stale");

@@ -126,13 +126,17 @@ function diffIdentity({ baseRefOid, headRefOid, files }) {
   return `sha256:${digest.digest("hex")}`;
 }
 
-export function collectBranchReviewInput(baseRef, headRef) {
+export function readBranchNameStatus(baseRef, headRef) {
   const nameStatus = run(
     "git",
     ["diff", "--name-status", "-z", `${baseRef}...${headRef}`],
     { trim: false },
   );
-  const records = parseNullDelimitedNameStatus(nameStatus);
+  return parseNullDelimitedNameStatus(nameStatus);
+}
+
+export function collectBranchReviewInput(baseRef, headRef) {
+  const records = readBranchNameStatus(baseRef, headRef);
   const files = records.map((record) => {
     const patch = patchForRecord(baseRef, headRef, record);
     const additions = patch

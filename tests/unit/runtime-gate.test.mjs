@@ -144,8 +144,8 @@ test("a new command cannot reuse a blocking check ID from the base", () => {
 test("resuming a draft requires the original, still-valid runtime approval", () => {
   const cwd = tempFixture("gd-factory-resume-");
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim();
-  const commit = () => {
-    git("add", "verification", "src");
+  const commit = (path) => {
+    git("add", path);
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "change");
     return git("rev-parse", "HEAD");
   };
@@ -153,16 +153,24 @@ test("resuming a draft requires the original, still-valid runtime approval", () 
   mkdirSync(join(cwd, "verification"));
   mkdirSync(join(cwd, "src", "room"), { recursive: true });
   writeFileSync(join(cwd, "verification", "factory.json"), JSON.stringify(policy));
-  const baseSha = commit();
+  const baseSha = commit("verification");
   writeFileSync(join(cwd, "src", "room", "join.js"), "export const guests = 2;");
-  const headSha = commit();
+  const blob = git("hash-object", "-w", "src/room/join.js");
+  const assets = Array.from({ length: 1600 }, (_, i) =>
+    `src/room/assets/stadium/night/stands/high-detail/season-2027/away/supporters/red/frame-${i}.webp`);
+  execFileSync("git", ["update-index", "--index-info"], {
+    cwd, windowsHide: true, input: assets.map(path => `100644 ${blob}\t${path}\n`).join(""),
+  });
+  const headSha = commit("src/room/join.js");
+  const files = ["src/room/join.js", ...assets].map(path => ({ path }));
+  assert.ok(git("diff", "--name-status", "-z", baseSha + "..." + headSha).length > 128 * 1024);
   const { root, run, shared, folder } = proof(undefined, undefined, { headSha, baseSha });
-  const approved = runtimeGate({ ...input, root, baseSha, headSha, files: [{ path: "src/room/join.js" }] });
+  const approved = runtimeGate({ ...input, root, baseSha, headSha, files });
   assert.equal(approved.decision, "ready", approved.blockers.join());
   const runtime = { version: 1, required: true, approvalDigest: approved.approvalDigest };
   const scope = { repo: repository, headSha, baseSha };
   const snapshot = { ...scope, workflow: "create-pr-from-local-work",
-    preOpenGate: { ...scope, decision: "ready", runtime, fileCount: 1, diffIdentity: "sha256:" + "d".repeat(64) } };
+    preOpenGate: { ...scope, decision: "ready", runtime, fileCount: files.length, diffIdentity: "sha256:" + "d".repeat(64) } };
   const previous = process.env.GD_RUNTIME_EVIDENCE_ROOT;
   const project = process.cwd();
   try {

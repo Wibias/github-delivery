@@ -469,11 +469,23 @@ for (const [id, workflow] of [
   });
 }
 
+test("reference-first replacement allows only the requested closure", () => {
+  for (const prompt of [
+    "PR #12 and PR #45. Close #12 in favor of #45.",
+    locked.find(row => row.id === "R-supersede-no-merge-2026-08-08").prompt,
+  ]) {
+    assert.deepEqual(routeShippingGithubPrompt(prompt).explicitActions, ["close_pr"], prompt);
+  }
+});
+
 test("reference-first routing does not elevate a quote, a question or a negation", () => {
   for (const prompt of [
     "PR #12 and PR #45. Close #12 in favor of #45?",
     "PR #12 and PR #45. Close #12 in favor of #45 only after I confirm.",
     "PR #12 and PR #45. Close #12 in favor of #45. Wait for my confirmation.",
+    "PR #12 and PR #45. Wait for my confirmation before closing anything. Close #12 in favor of #45 — but do not merge it.",
+    "Ask me first. PR #12 and PR #45. Close #12 in favor of #45.",
+    "PR #12 and PR #45. Do not act yet. Close #12 in favor of #45.",
     "PR #12 is obsolete. Do not close #12 in favor of #45.",
     "PR #12 is obsolete. Should I close #12 in favor of #45?",
     'PR #12. "Close #12 in favor of #45."',
