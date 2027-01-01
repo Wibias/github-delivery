@@ -8,6 +8,7 @@ import { readRuntimeVerificationReceipt } from "../runtime-verification-receipt.
 export const POLICY_PATH = "verification/factory.json";
 const SHA = /^[0-9a-f]{40}$/i;
 const ID = /^[a-z][a-z0-9-]{0,80}$/;
+const isId = value => typeof value === "string" && ID.test(value);
 const RISKS = ["low", "standard", "high", "critical"];
 
 function git(args, cwd) {
@@ -47,12 +48,11 @@ function validate(policy, repository) {
   if (!["web", "cli", "api", "desktop", "tui", "mobile", "library"].includes(policy.surface)) {
     throw new Error("policy_surface_invalid");
   }
-  const id = (value) => typeof value === "string" && ID.test(value);
-  const known = (name) => id(name) && Object.hasOwn(policy.features, name);
+  const known = (name) => isId(name) && Object.hasOwn(policy.features, name);
   const path = (value) => typeof value === "string" && value.trim() && !value.startsWith("/") && !value.includes("..");
   for (const [name, checks] of Object.entries(policy.features)) {
-    if (!id(name)) throw new Error("policy_feature_invalid");
-    list(checks, id);
+    if (!isId(name)) throw new Error("policy_feature_invalid");
+    list(checks, isId);
   }
   list(policy.fallback, known);
   list(policy.exemptPrefixes, path, true);
@@ -125,7 +125,7 @@ function approvalScope(dir, run, brief, policies) {
   if (hash(criteria) !== hash(brief.criteria)) throw new Error("intake_criteria_changed");
   const features = Object.create(null);
   for (const { feature, id, action, expected } of criteria) {
-    if (!ID.test(feature) || !ID.test(id) || !person(action) || !person(expected) ||
+    if (!isId(feature) || !isId(id) || !person(action) || !person(expected) ||
         !intake.policy.features[feature]?.includes(id)) throw new Error("intake_check_invalid");
     (features[feature] ??= []).push(id);
   }
@@ -143,7 +143,7 @@ function verifyGates(attempt, run, features, policies) {
       throw new Error("quality_policy_missing");
     }
     for (const gate of policy.quality) {
-      if (!ID.test(gate.id) || typeof gate.blocking !== "boolean") throw new Error("quality_policy_invalid");
+      if (!isId(gate.id) || typeof gate.blocking !== "boolean") throw new Error("quality_policy_invalid");
       if (gate.blocking) required.add("quality-" + gate.id);
     }
   }
@@ -179,7 +179,7 @@ function readRun(dir, plan, stage, policies) {
     if (ids.some((id) => !expected.has(feature + "/" + id))) throw new Error("review_coverage_missing:" + feature);
   }
   for (const check of review.checks) {
-    if (check.result !== "pass" || typeof check.observed !== "string" || !check.observed.trim() ||
+    if (!isId(check.feature) || !isId(check.id) || check.result !== "pass" || typeof check.observed !== "string" || !check.observed.trim() ||
         !expected.delete(check.feature + "/" + check.id)) throw new Error("review_check_invalid");
   }
   if (expected.size) throw new Error("review_check_missing");

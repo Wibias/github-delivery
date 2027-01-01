@@ -59,7 +59,7 @@ test("both endpoints and old names contribute, unknown paths get the fallback", 
   }
 });
 
-function proof() {
+function proof(changeDecision = () => {}) {
   const root = tempFixture("gd-factory-");
   const dir = join(root, headSha, "candidate", "room");
   mkdirSync(dir, { recursive: true });
@@ -90,6 +90,7 @@ function proof() {
   });
   const review = { ...shared, reviewer: "QA", brief_sha256: hash(brief),
     checks: checks.map((item) => ({ ...item, feature: "room" })) };
+  changeDecision(review);
   writeFileSync(join(folder, "decision.json"), JSON.stringify(review));
   writeFileSync(join(folder, "qa-brief.json"), JSON.stringify(brief));
   Object.assign(shared, { gates, intake: hash(intake), base_sha: intake.base, risk: "high", proof_sha256: hash({ room: hash(receipt) }), phase: "verified", reviewer: "QA", brief_sha256: hash(brief), review_sha256: hash(review) });
@@ -98,6 +99,15 @@ function proof() {
   writeFileSync(join(dir, "execution.json"), data);
   return { root, dir, write, receipt, run, shared, folder };
 }
+
+test("a sealed malformed review cannot convert arrays into matching check identifiers", () => {
+  for (const key of ["id", "feature"]) {
+    const { root } = proof(review => { review.checks[0][key] = [review.checks[0][key]]; });
+    const gate = runtimeGate({ ...input, root });
+    assert.equal(gate.decision, "blocked");
+    assert.ok(gate.blockers.includes("review_check_invalid"));
+  }
+});
 
 test("only a matching completed run and intact action observations pass", () => {
   const { root, dir, write, receipt, run, shared } = proof();

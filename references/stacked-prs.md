@@ -333,7 +333,7 @@ Never reuse a parent's readiness result for a child.
 
 ### Merge queue
 
-When a merge queue is enforced, a contiguous lower portion may be queued together only when repository policy and `merge_group` coverage support that operation. Each PR still needs its own current-head readiness before enqueue. After queue landing, rerun complete topology inspection and revalidate surviving children.
+When a merge queue is enforced, a contiguous lower portion may be queued together only when repository policy and `merge_group` coverage support that operation. Each PR still needs its own current-head readiness before enqueue. Treat a requested lower-stack batch as all-or-nothing. If any member is unready, or the queue cannot guarantee atomic enqueue, do not enqueue the batch. Never emulate this with a loop that can silently leave a partial batch. After queue landing, rerun complete topology inspection and revalidate surviving children.
 
 <!-- assertion-anchors -->
 <!-- assertion: queue-all-or-nothing-lower-stack -->

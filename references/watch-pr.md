@@ -50,6 +50,12 @@ Attended `watch PR #N and merge it` still uses prepare-and-merge, not this loop.
 
 **Reviews → then base update if needed → then CI/bots.** Never the reverse.
 
+The locked successor `R-unified-wake-2027-01-01` replaces the standalone-first requirement of `R-watch-wake-gate-script-2026-07-31`. The combined command calls the same wake evaluator. Check the wake result before waiting and still acknowledge addressed owner feedback as required.
+
+<!-- assertion: unified-wake-first -->
+<!-- assertion: wake-blocks-idle -->
+<!-- assertion: diagnose-missing-wake-detail -->
+
 ### Mandatory script (every wake)
 
 ```bash

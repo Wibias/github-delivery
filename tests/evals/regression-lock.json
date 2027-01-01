@@ -266,5 +266,17 @@
   {
     "id": "R-legacy-runtime-snapshot-2027-01-01",
     "sha256": "d89cd46ce73a47bb487549a4eb30bcdfff0923f231c8d0992a9af0958dcc37be"
+  },
+  {
+    "id": "R-unified-wake-2027-01-01",
+    "sha256": "19c534a17afb40fedef88a096ade683e001d2a6512a1ab3886117cc61529042f"
+  },
+  {
+    "id": "R-security-owner-2027-01-01",
+    "sha256": "8bbcb4dd09c6ab67dcce471238f39520d40cd6ec9c094d0acf26b2947c5bcd79"
+  },
+  {
+    "id": "R-ci-base-health-2027-01-01",
+    "sha256": "14f8a432554f1b253ecfd93c55239227c7b192fb2049624864a45829df2dfeae"
   }
 ]

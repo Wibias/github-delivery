@@ -96,6 +96,11 @@ Issue-only (no PR): derive surfaces manually from implicated paths using the sam
 5. If scope says `requireAgenticSkillsTop10`: also load **`references/agentic-skills-top10.md`** and complete the AST01–AST10 matrix for skill/MCP install files.
 6. If a helper subagent fails: retry once with the same github-delivery brief. If still failing → finish the matrix manually in-session; say the helper failed.
 
+The locked successor `R-security-owner-2027-01-01` updates the mandatory-helper clause of `R-security-coverage-matrix-2026-07-31`. The primary reviewer can own the full review. Both routes require the same matrix, secret checks and credential-destination evidence.
+
+<!-- assertion: security-review-owner-or-helper -->
+<!-- assertion: full-matrix-in-either-mode -->
+
 ### 1b. Adversarial / red-team second pass (**explicit user ask only**)
 
 **Default: skip. Hardcoded never-on-own.**

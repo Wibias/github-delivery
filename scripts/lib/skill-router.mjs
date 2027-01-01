@@ -292,6 +292,17 @@ export function routeShippingGithubPrompt(prompt, context = {}) {
   if (hasExplicitMergeIntent(text) && (PR_REFERENCE.test(text) || /^merge it\b/.test(text) || /^ship it\b/.test(text))) {
     return result("references/merge-pr.md", "maintainer", ["merge_pr", "post_comment", "post_issue_comment", "close_linked_issue"]);
   }
+  // Match a direct user clause following the PR references. A negative merge
+  // instruction does not cancel a separately requested replacement closure.
+  const direct = unquotedText(trustedRoutingText);
+  const close = /(?:^|[.;!]\s+)(?:please\s+)?close\s+#(\d+)\s+in favou?r of\s+#(\d+)\b/.exec(direct);
+  if (close && close[1] !== close[2]) {
+    const references = new Set([...direct.slice(0, close.index).matchAll(/\b(?:pr|pull request)\s*#?(\d+)\b/g)]
+      .map(match => match[1]));
+    if (references.has(close[1]) && references.has(close[2])) {
+      return result("references/supersede-pr.md", "maintainer", ["close_pr"]);
+    }
+  }
   if (isMergeDiscussion(text)) return result("references/status.md", "read-only", []);
 
   if (/\b(supersede|supersedes|replace|replaces|in favor of|in favour of)\b[\s\S]*\b(?:pr|pull request)\b/.test(text)) {
@@ -299,6 +310,10 @@ export function routeShippingGithubPrompt(prompt, context = {}) {
   }
   if (/\b(overtake|take over|maintainer overtake|take it over)\b[\s\S]*\b(?:pr|pull request)\b/.test(text)) {
     return result("references/overtake-pr.md", "maintainer", ["push_code", "post_comment", "close_pr"]);
+  }
+  if (PR_REFERENCE.test(direct) &&
+      /(?:[.;!]\s+)as (?:a )?maintainer,?\s+i (?:want to|will) take it over(?: and finish it)?[.!]?$/.test(direct)) {
+    return result("references/overtake-pr.md", "maintainer", []);
   }
   if (SPEC_STANDARDS_REQUEST.test(text) && PR_WORD.test(text)) {
     return result("references/spec-standards-review.md", "review");
