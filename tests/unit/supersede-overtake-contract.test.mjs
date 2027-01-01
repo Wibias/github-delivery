@@ -65,6 +65,9 @@ test("overtake workflow requires unresponsive author and maintainer rights", () 
   assert.match(overtake, /fork-head unwritable/);
   assert.match(overtake, /fix-pr-bots\.md/);
   assert.match(overtake, /close-with-reference/);
+  const close = overtake.split("## Close-with-reference alternative")[1].split("## Done when")[0];
+  assert.match(close, /`close_pr`[\s\S]*merged=false[\s\S]*`post_comment`/);
+  assert.doesNotMatch(close, /`supersede_pr`/);
   assert.match(overtake, /\*\*not\*\* authorize merging|authorize merging by itself/);
 });
 

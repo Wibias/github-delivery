@@ -92,12 +92,17 @@ Run **`references/fix-pr-bots.md`** end-to-end once the branch is owned:
 
 ## Close-with-reference alternative
 
-When the overtaken PR cannot be finished (abandoned scope, superseded work,
-author vanished and the change is no longer wanted), the maintainer may close
-the PR with an explanatory comment instead. Use the broker `close_pr` /
-`supersede_pr` action (never bare `gh pr close`) with a clear reason and a
-reference to the replacement PR or issue when one exists. Linked issues stay
-open unless the closing decision explicitly resolves them.
+If the overtaken PR cannot be finished, confirm authority for both the closure
+and its explanatory comment. Use the two broker operations and recovery
+checks in [the supersede workflow](supersede-pr.md).
+
+1. Use `close_pr` on the verified head. Re-read the PR and require
+   `state=CLOSED` and `merged=false`.
+2. Use a separate idempotent `post_comment` to explain the decision and link
+   the replacement PR or issue when one exists. Verify the note. On interruption
+   reconcile both operations before retrying only the missing step.
+
+Linked issues stay open unless the closing decision explicitly resolves them.
 
 ## Done when
 

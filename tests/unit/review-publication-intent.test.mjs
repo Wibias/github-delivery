@@ -35,6 +35,8 @@ test("the full review bundle requests a verdict comment without any additional a
     prompt,
     "Full review PR #191 and comment with your verdict.",
     "Full review PR #191 and post the verdict, but do not merge it.",
+    "Full review PR #191 without simplify and post the verdict.",
+    "Full review PR #191 without no-comments and comment with a verdict.",
   ]) {
     const route = routeShippingGithubPrompt(request);
     assert.equal(route?.workflow, "references/full-review-pr.md");
@@ -52,6 +54,11 @@ test("a quoted, negated, deferred or hypothetical verdict stays private", () => 
     "Full review PR #191. They said to review and comment with a verdict.",
     "Full review PR #191 and comment with a verdict only after I confirm.",
     "Full review PR #191 and comment with a verdict. Ask me first.",
+    "Full review PR #191 and comment with a verdict. Post only after I say so.",
+    "Full review PR #191. Only when we approve, post the verdict.",
+    "Full review PR #191 without simplify. Do not post the verdict.",
+    "Full review PR #191 and comment with a verdict. No public comment yet.",
+    "Full review PR #191 and comment with a verdict. Wait for the maintainer.",
     "Full review PR #191 and comment with a verdict?",
     "Full review PR #191. Should I comment with a verdict?",
     'Full review PR #191. The author wrote: "review and comment with a verdict."',
