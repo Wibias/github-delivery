@@ -25,7 +25,8 @@ const DELIBERATIVE_APPROVE = /\b(?:should|can|could|would)\s+(?:i|we)\b[\s\S]*\b
 const FULL_REVIEW_REQUEST = /\b(full[- ]review|review .* for real bugs|usefulness verdict)\b/;
 const REVIEW_PREPARATION_REQUEST = /\b(review|re-review|review again|look over|look through)\b/;
 const REVIEW_PUBLICATION_REQUEST = /\b(?:post|publish|leave|submit)\b[\s\S]{0,80}\b(?:verdict|review(?: comment)?)\b/;
-const DIRECT_VERDICT_COMMENT = /^(?:please\s+)?full[- ]review (?:on )?(?:pr|pull request)\s*#?\d+\b[^.!?:]{0,180}\b(?:and|then)\s+(?:please\s+)?comment with (?:a|the|your) verdict(?=[.!]|$)/;
+const DIRECT_VERDICT_COMMENT = /^(?:please\s+)?full[- ]review (?:on )?(?:pr|pull request)\s*#?\d+\b[^.!?:]{0,180}\b(?:and|then)\s+(?:please\s+)?comment with (?:a|the|your) verdict(?:[.!]\s+(?:use subagents|request changes if needed))*[.!]?$/;
+const DEFERRED_REVIEW = /\b(?:if|after|when|once|until|unless)\s+(?:i|we)\s+(?:later\s+)?(?:approve|confirm|say so|give (?:you )?(?:the )?go-ahead)\b/;
 const PUBLICATION_HOLD = /\?|\b(?:wait|hold|defer|pause|later|first ask|confirm|confirmation|approval|permission|ask me|check with me|before|after|when|until|unless|if (?:i|we)|go[- ]ahead|private|read[- ]only|dry[- ]run|without|never|not|don['’]?t|no (?:public |verdict )?(?:comments?|posts?|publishing)|should i|should we)\b/;
 const FIX_REVIEW_REQUEST = /\b(fix|address)\b[\s\S]*(review|coderabbit|codex|comment|feedback)/;
 const EXPLICIT_GREEN_REQUEST = /\b(?:make|get)\s+(?:pr|pull request)\s*#?\d+\s+green\b|\bfix\s+(?:the\s+)?(?:ci|failing checks?)\s+(?:on|for)\s+(?:pr|pull request)\s*#?\d+\b/;
@@ -149,7 +150,7 @@ function hasExplicitApproveIntent(text, context) {
   if (!APPROVE_PR_INTENT.test(candidate)) return false;
   if (!(PR_REFERENCE.test(candidate) || (PR_WORD.test(candidate) && hasActivePullRequestContext(context)))) return false;
   if (NEGATED_APPROVE_INTENT.test(candidate)) return false;
-  if (/\b(?:if|after|when|once|until|unless)\s+(?:i|we)\s+(?:later\s+)?approve\b/.test(candidate)) return false;
+  if (DEFERRED_REVIEW.test(candidate)) return false;
   if (DELIBERATIVE_APPROVE.test(candidate)) return false;
   if (DEFERRED_MERGE_AUTHORITY.test(candidate)) return false;
   return true;
@@ -326,7 +327,7 @@ export function routeShippingGithubPrompt(prompt, context = {}) {
     const maintainerRequested = /\bfix\b/.test(text) || simplifyRequested;
     const publicationText = direct.replace(NEGATED_MERGE_INTENT, "")
       .replace(SKIP_SIMPLIFY_REQUEST, "").replace(SKIP_NO_COMMENTS_REQUEST, "");
-    const publishRequested = !PUBLICATION_HOLD.test(publicationText) &&
+    const publishRequested = !DEFERRED_REVIEW.test(publicationText) && !PUBLICATION_HOLD.test(publicationText) &&
       (REVIEW_PUBLICATION_REQUEST.test(direct) || DIRECT_VERDICT_COMMENT.test(direct));
     const actions = [];
     if (simplifyRequested) actions.push("push_code");
