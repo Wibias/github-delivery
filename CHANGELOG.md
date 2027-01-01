@@ -4,6 +4,22 @@ All notable changes to `github-delivery` are documented here.
 
 ## [Unreleased]
 
+## [1.15.0] - 2027-01-01
+
+### Added
+
+- Repositories can opt into runtime verification with `verification/factory.json`. GitHub Delivery checks affected features against both the base and candidate policies, including both paths of a rename. Opening a PR and merging require current execution records, passing gate logs and independent QA approval for the exact base and head.
+- Set `GD_RUNTIME_EVIDENCE_ROOT` to a trusted local directory when the factory runs in a separate checkout. Local CI alone cannot replace required runtime evidence.
+
+### Changed
+
+- Refresh older delivery snapshots that lack the base and head policies. Renew the pre-open review if its runtime approval changes before publication.
+
+### Fixed
+
+- Keep approvals and review comments on hold when the request calls for confirmation. Recognize direct requests to comment with a verdict while keeping ordinary reviews read-only.
+- Include Dockerfile and Compose changes in infrastructure review and retain review signals from removed controls.
+
 ## [1.14.8] - 2026-12-31
 
 ### Fixed
