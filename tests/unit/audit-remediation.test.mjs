@@ -38,7 +38,7 @@ function readyComponent(extra = {}) {
 
 function readyShipInput(snapshot) {
   return {
-    snapshot,
+    snapshot: { ...snapshot, evidence: { runtimePolicies: [null, null], ...snapshot.evidence } },
     mutationProfile: { mode: "maintainer" },
     requiredChecks: readyComponent(),
     baseHealth: readyComponent(),

@@ -274,6 +274,7 @@ function snapshotWithFailingRemoteCheck() {
       baseRef: source(),
     },
     evidence: {
+      runtimePolicies: [null, null],
       pullRequest: {
         number: PR,
         url: "https://github.com/Wibias/streamer-content/pull/873",

@@ -12,12 +12,13 @@ const repository = "acme/widget";
 const headSha = "a".repeat(40);
 const policy = {
   version: 1, repository, surface: "web",
+  quality: [{ id: "unit", kind: "npm", script: "test", blocking: true }],
   features: { room: ["join", "leave"], stream: ["observe"] },
   rules: [{ prefixes: ["src/room/"], features: ["room"], risk: "high" }],
   fallback: ["stream"], exemptPrefixes: ["docs/"],
 };
 const paths = [{ filename: "docs/old", previous_filename: "src/room/move.js" }];
-const input = { repository, headSha, files: paths, policies: [policy, null] };
+const input = { repository, headSha, files: paths, policies: [policy, policy] };
 
 test("only committed base and head policy count, including candidate removal", () => {
   const cwd = tempFixture("gd-factory-policy-");
@@ -75,22 +76,33 @@ function proof() {
   const folder = join(dir, "..", "attempts", shared.run_id);
   mkdirSync(folder, { recursive: true });
   const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-  const brief = { ...shared, criteria: checks.map(({ id }) => ({ id, feature: "room" })) };
+  const criteria = checks.map(({ id }) => ({ feature: "room", id, action: id, expected: "counter changed" }));
+  const brief = { repository, head_sha: headSha, stage: shared.stage, run_id: shared.run_id, objective: "Verify room",
+    surface: "web", risk: "high", criteria };
+  const intake = { repository, request: { repository, objective: brief.objective, author: "owner", implementer: "dev", criteria },
+    policy, base: "b".repeat(40) };
+  mkdirSync(join(root, "intake"));
+  writeFileSync(join(root, "intake", hash(intake) + ".json"), JSON.stringify(intake));
+  const log = "output";
+  const gates = ["structure", "launch", "doctor", "drive", "cleanup", "seal-room", "verify-room", "quality-unit"].map(id => {
+    writeFileSync(join(folder, id + ".log"), log);
+    return { id, exit: 0, blocking: true, result: "pass", log_sha256: createHash("sha256").update(log).digest("hex") };
+  });
   const review = { ...shared, reviewer: "QA", brief_sha256: hash(brief),
     checks: checks.map((item) => ({ ...item, feature: "room" })) };
   writeFileSync(join(folder, "decision.json"), JSON.stringify(review));
   writeFileSync(join(folder, "qa-brief.json"), JSON.stringify(brief));
-  Object.assign(shared, { phase: "verified", reviewer: "QA", brief_sha256: hash(brief), review_sha256: hash(review) });
+  Object.assign(shared, { gates, intake: hash(intake), base_sha: intake.base, risk: "high", proof_sha256: hash({ room: hash(receipt) }), phase: "verified", reviewer: "QA", brief_sha256: hash(brief), review_sha256: hash(review) });
   run(shared);
   write(receipt);
   writeFileSync(join(dir, "execution.json"), data);
-  return { root, dir, write, receipt, run, shared };
+  return { root, dir, write, receipt, run, shared, folder };
 }
 
 test("only a matching completed run and intact action observations pass", () => {
   const { root, dir, write, receipt, run, shared } = proof();
   const gate = () => runtimeGate({ ...input, root });
-  assert.equal(gate().decision, "ready");
+  assert.equal(gate().decision, "ready", gate().blockers.join());
   for (const patch of [{ phase: "awaiting-review" }, { reviewer: "" }, { review_sha256: "" }, { brief_sha256: "wrong" }]) {
     run({ ...shared, ...patch });
     assert.equal(gate().decision, "blocked");
@@ -108,6 +120,30 @@ test("only a matching completed run and intact action observations pass", () => 
   run(shared);
   writeFileSync(join(dir, "execution.json"), "{}");
   assert.match(gate().blockers.join(), /digest_mismatch/);
+});
+
+test("delivery rechecks the approved artifacts, intake and all required local gates", () => {
+  const { root, shared, run, folder, receipt, write } = proof();
+  assert.equal(runtimeGate({ ...input, root, intake: shared.intake, files: [] }).approvedRun, shared.run_id);
+  assert.equal(runtimeGate({ ...input, root, intake: "2".repeat(64), files: [] }).decision, "blocked");
+  const gate = () => runtimeGate({ ...input, root });
+  for (const patch of [
+    { proof_sha256: "1".repeat(64) }, { intake: "2".repeat(64) },
+    { gates: [] }, { gates: shared.gates.slice(0, -1) },
+    { gates: shared.gates.map(g => g.id === "doctor" ? { ...g, exit: 1 } : g) },
+    { gates: [...shared.gates, shared.gates[0]] },
+  ]) {
+    run({ ...shared, ...patch });
+    assert.equal(gate().decision, "blocked", Object.keys(patch)[0]);
+  }
+  run(shared);
+  write({ ...receipt, extra: "unreviewed data" });
+  assert.equal(gate().decision, "blocked");
+  write(receipt);
+  assert.equal(gate().decision, "ready", gate().blockers.join());
+  writeFileSync(join(folder, "quality-unit.log"), "modified");
+  assert.equal(gate().decision, "blocked");
+  assert.equal(runtimeGate({ ...input, root, files: [{ status: "renamed", filename: "docs/a" }] }).decision, "blocked");
 });
 
 test("final gate does not waive runtime when local checks replace remote checks", () => {

@@ -14,7 +14,7 @@ function source(required = true) {
   return { required, readable: true, complete: true, error: null };
 }
 
-function writeSnapshot() {
+function writeSnapshot({ legacy = false } = {}) {
   const directory = tempFixture("github-delivery-ship-gate-");
   const path = join(directory, "snapshot.json");
   const snapshot = {
@@ -44,6 +44,7 @@ function writeSnapshot() {
       viewer: source(),
     },
     evidence: {
+      ...(legacy ? {} : { runtimePolicies: [null, null] }),
       pullRequest: {
         number: 42,
         url: "https://github.com/Wibias/github-delivery/pull/42",
@@ -119,6 +120,12 @@ function runShipGate(snapshotPath, extraArgs = []) {
     },
   );
 }
+
+test("an integrity-valid replay with no runtime endpoints is blocked", () => {
+  const result = runShipGate(writeSnapshot({ legacy: true }));
+  assert.equal(result.status, 1, result.stderr);
+  assert.ok(JSON.parse(result.stdout).blockers.includes("runtime:policy_endpoints_missing"));
+});
 
 test("ship-gate evaluates a sealed replay without treating it as authoritative ready", () => {
   const result = runShipGate(writeSnapshot());

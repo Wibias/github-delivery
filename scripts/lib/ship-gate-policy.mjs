@@ -87,14 +87,12 @@ export function combineShipGateResults({
     reviewThreads,
     wake,
   };
-  const policies = snapshot?.evidence?.runtimePolicies;
-  if (policies !== undefined) {
-    authoritative.runtime = runtimeGate({
-      repository: snapshot.repo, headSha: snapshot.headOid,
-      files: snapshot.evidence.changedFiles, policies,
-      changedCount: snapshot.evidence.pullRequest?.changedFiles,
-    });
-  }
+  // Only an explicit pair of null policies proves that neither endpoint opted in.
+  authoritative.runtime = runtimeGate({
+    repository: snapshot?.repo, headSha: snapshot?.headOid,
+    files: snapshot?.evidence?.changedFiles, policies: snapshot?.evidence?.runtimePolicies,
+    changedCount: snapshot?.evidence?.pullRequest?.changedFiles,
+  });
   const blockers = [];
   const unknowns = [];
   const localEvidenceActive =

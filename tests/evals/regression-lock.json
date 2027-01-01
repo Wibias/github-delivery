@@ -262,5 +262,9 @@
   {
     "id": "R-wrong-runtime-feature-2027-01-01",
     "sha256": "ff72d6e70a40f1b591d4995feea260d4ea082fc75c5c6aff2fb19ebebcbb8692"
+  },
+  {
+    "id": "R-legacy-runtime-snapshot-2027-01-01",
+    "sha256": "d89cd46ce73a47bb487549a4eb30bcdfff0923f231c8d0992a9af0958dcc37be"
   }
 ]

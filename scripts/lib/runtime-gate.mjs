@@ -84,6 +84,7 @@ export function planRuntime({ repository, headSha, files, policies, changedCount
     for (const row of files) {
       const current = row.filename ?? row.path;
       const previous = row.previous_filename ?? row.previousPath;
+      if ((row.status === "renamed" || row.status === "R") && !previous) throw new Error("rename_source_missing");
       for (const file of previous ? [current, previous] : [current]) {
         if (typeof file !== "string" || !file) throw new Error("changed_path_missing");
         const matches = (prefix) => file.startsWith(prefix);
@@ -103,7 +104,58 @@ function evidence(file) {
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
-function readRun(dir, plan, stage) {
+const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const person = (value) => typeof value === "string" ? value.trim().toLowerCase() : "";
+function fileHash(file) {
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.size > 16 * 1024 * 1024) throw new Error("gate_artifact_invalid");
+  return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
+function approvalScope(dir, run, brief, policies) {
+  if (!/^[a-f0-9]{64}$/.test(run.intake)) throw new Error("intake_missing");
+  const intake = evidence(join(dir, "..", "..", "intake", run.intake + ".json"));
+  const request = intake.request;
+  if (hash(intake) !== run.intake || intake.repository !== run.repository ||
+      request.repository !== run.repository || intake.base !== run.base_sha ||
+      hash(intake.policy) !== hash(policies[1]) || request.objective !== brief.objective ||
+      !person(request.implementer) || !person(request.author) || person(request.author) === person(request.implementer) ||
+      person(run.reviewer) === person(request.implementer)) throw new Error("intake_mismatch");
+  const criteria = request.criteria.map(({ feature, id, action, expected }) => ({ feature, id, action, expected }));
+  if (hash(criteria) !== hash(brief.criteria)) throw new Error("intake_criteria_changed");
+  const features = Object.create(null);
+  for (const { feature, id, action, expected } of criteria) {
+    if (!ID.test(feature) || !ID.test(id) || !person(action) || !person(expected) ||
+        !intake.policy.features[feature]?.includes(id)) throw new Error("intake_check_invalid");
+    (features[feature] ??= []).push(id);
+  }
+  return features;
+}
+
+function verifyGates(attempt, run, features, policies) {
+  const required = new Set(["structure", "launch", "doctor", "drive", "cleanup"]);
+  for (const feature of Object.keys(features)) {
+    required.add("seal-" + feature);
+    required.add("verify-" + feature);
+  }
+  for (const policy of policies.filter(Boolean)) {
+    if (!Array.isArray(policy.quality) || !policy.quality.some(g => g.blocking === true)) {
+      throw new Error("quality_policy_missing");
+    }
+    for (const gate of policy.quality) {
+      if (!ID.test(gate.id) || typeof gate.blocking !== "boolean") throw new Error("quality_policy_invalid");
+      if (gate.blocking) required.add("quality-" + gate.id);
+    }
+  }
+  for (const id of required) {
+    const matches = run.gates.filter(g => g.id === id);
+    const [gate] = matches;
+    if (matches.length !== 1 || gate.result !== "pass" || gate.blocking !== true || gate.exit !== 0 ||
+        gate.log_sha256 !== fileHash(join(attempt, id + ".log"))) throw new Error("gate_incomplete:" + id);
+  }
+}
+
+function readRun(dir, plan, stage, policies) {
   const run = evidence(join(dir, "run.json"));
   if (run.head_sha !== plan.headSha || run.repository?.toLowerCase() !== plan.repository.toLowerCase() ||
       run.stage !== stage || run.phase !== "verified" || run.result !== "pass" ||
@@ -111,11 +163,13 @@ function readRun(dir, plan, stage) {
   const attempt = join(dir, "attempts", run.run_id);
   const brief = evidence(join(attempt, "qa-brief.json"));
   const review = evidence(join(attempt, "decision.json"));
-  const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const features = approvalScope(dir, run, brief, policies);
+  verifyGates(attempt, run, features, policies);
   if (run.brief_sha256 !== hash(brief) || run.review_sha256 !== hash(review) ||
       review.brief_sha256 !== run.brief_sha256 || review.result !== "pass" ||
       typeof review.reviewer !== "string" || !review.reviewer.trim() || review.reviewer !== run.reviewer ||
-      brief.repository !== run.repository ||
+      brief.repository !== run.repository || brief.surface !== plan.surface || brief.risk !== run.risk ||
+      RISKS.indexOf(run.risk) < RISKS.indexOf(plan.risk) ||
       ["run_id", "stage", "head_sha"].some((key) => brief[key] !== run[key] || review[key] !== run[key])) {
     throw new Error("independent_review_invalid");
   }
@@ -129,35 +183,42 @@ function readRun(dir, plan, stage) {
         !expected.delete(check.feature + "/" + check.id)) throw new Error("review_check_invalid");
   }
   if (expected.size) throw new Error("review_check_missing");
-  return run.run_id;
+  return { runId: run.run_id, intake: run.intake, features, proof: run.proof_sha256 };
 }
 
 export function runtimeGate(input) {
   const blockers = [];
   let plan;
+  let approvedRun;
   try {
     plan = planRuntime(input);
-    if (Object.keys(plan.features).length) {
+    if (Object.keys(plan.features).length || input.intake !== undefined) {
       const stage = "candidate";
       const dir = join(input.root || evidenceRoot(), plan.headSha, stage);
-      const runId = readRun(dir, plan, stage);
-      for (const [feature, requiredChecks] of Object.entries(plan.features)) {
+      const { runId, intake, features, proof } = readRun(dir, plan, stage, input.policies);
+      if (input.intake !== undefined && intake !== input.intake) throw new Error("candidate_intake_mismatch");
+      const hashes = {};
+      for (const [feature, requiredChecks] of Object.entries(features).sort()) {
         try {
           const outcome = readRuntimeVerificationReceipt({
             ...plan, receiptPath: join(dir, feature, "receipt.json"),
             feature, requiredChecks, stage, runId, requireProof: true,
           });
           if (outcome.status !== "pass_current") blockers.push(feature + ":" + outcome.status);
+          else hashes[feature] = fileHash(join(dir, feature, "receipt.json"));
         } catch (error) {
           blockers.push(feature + ":" + (error.code || error.message));
         }
       }
+      if (hash(hashes) !== proof) blockers.push("approved_proof_changed");
+      if (!blockers.length) approvedRun = runId;
     }
   } catch (error) {
     blockers.push(error.code || error.message);
   }
   return {
     decision: blockers.length ? "blocked" : "ready", complete: true, blockers,
-    required: !plan || Object.keys(plan.features).length > 0, plan,
+    required: input.intake !== undefined || !plan || Object.keys(plan.features).length > 0, plan,
+    ...(approvedRun ? { approvedRun } : {}),
   };
 }
