@@ -13,16 +13,17 @@ const GIT_OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 const ID = /^[a-z][a-z0-9-]{0,80}$/;
 const isId = value => typeof value === "string" && ID.test(value);
 const RISKS = ["low", "standard", "high", "critical"];
+const POLICY_CHAR_LIMIT = 65536;
 
 function git(args, cwd) {
-  const result = boundedSpawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 128 * 1024 });
+  const result = boundedSpawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: POLICY_CHAR_LIMIT * 4 });
   if (result.status !== 0 || result.error) throw new Error("runtime_git_unreadable");
-  return result.stdout.trim();
+  return result.stdout;
 }
 
 export function evidenceRoot(cwd = process.cwd()) {
   return process.env.GD_RUNTIME_EVIDENCE_ROOT ||
-    git(["rev-parse", "--path-format=absolute", "--git-path", "factory-evidence"], cwd);
+    git(["rev-parse", "--path-format=absolute", "--git-path", "factory-evidence"], cwd).trimEnd();
 }
 
 export function readProjectPolicy(sha, cwd = process.cwd()) {
@@ -34,7 +35,7 @@ export function readProjectPolicy(sha, cwd = process.cwd()) {
 }
 
 export function parsePolicy(text) {
-  if (typeof text !== "string" || text.length > 65536) throw new Error("policy_unreadable");
+  if (typeof text !== "string" || text.length > POLICY_CHAR_LIMIT) throw new Error("policy_unreadable");
   const policy = JSON.parse(text);
   if (!policy || Array.isArray(policy) || typeof policy !== "object") throw new Error("policy_invalid");
   return policy;

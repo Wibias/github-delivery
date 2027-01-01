@@ -37,6 +37,18 @@ test("only committed base and head policy count, including candidate removal", (
   };
   const base = commit();
   assert.deepEqual(readProjectPolicy(base, dir), policy);
+  const limit = JSON.stringify(policy).padStart(65536);
+  for (const text of [limit, limit + "\n"]) {
+    writeFileSync(file, text);
+    git("add", "verification/factory.json");
+    const revision = commit();
+    if (text === limit) {
+      assert.deepEqual(readProjectPolicy(revision, dir), parsePolicy(text));
+    } else {
+      assert.throws(() => parsePolicy(text), /policy_unreadable/);
+      assert.throws(() => readProjectPolicy(revision, dir), /policy_unreadable/);
+    }
+  }
   git("rm", "--cached", "verification/factory.json");
   const head = commit();
   writeFileSync(file, "null");
@@ -56,9 +68,14 @@ test("both endpoints and old names contribute, unknown paths get the fallback", 
   assert.deepEqual(planRuntime({ ...input, files: [{ path: "new" }] }).features, { stream: ["observe"] });
   assert.equal(runtimeGate({ ...input, policies: [null, null] }).required, false);
   assert.equal(runtimeGate({ ...input, files: [{ path: "docs/a" }], changedCount: 2 }).decision, "blocked");
-  for (const bad of [{}, { ...policy, fallback: [] }, { ...policy, repository: "another/repo" },
-    { ...policy, fallback: ["../x"] }, { ...policy, rules: [{ prefixes: [""], risk: "low", features: [] }] }]) {
-    assert.equal(runtimeGate({ ...input, policies: [bad, null] }).decision, "blocked");
+  const select = candidate => planRuntime({ ...input, policies: [candidate, null] });
+  assert.deepEqual(select(policy).features, { room: ["join", "leave"] });
+  for (const bad of [{}, { ...policy, repository: "another/repo" }]) {
+    assert.throws(() => select(bad), /policy_identity_invalid/);
+  }
+  for (const bad of [{ ...policy, fallback: [] }, { ...policy, fallback: ["../x"] },
+    { ...policy, rules: [{ prefixes: [""], risk: "low", features: [] }] }]) {
+    assert.throws(() => select(bad), /policy_list_invalid/);
   }
 });
 
