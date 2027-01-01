@@ -67,6 +67,7 @@ function createCheckpoint() {
     headSha: HEAD,
     preOpenGate: {
       decision: "ready",
+      runtime: { version: 1, required: false },
       repo: "acme/widgets",
       baseRef: "main",
       headRef: "fix/issue-95",

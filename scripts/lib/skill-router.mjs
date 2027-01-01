@@ -295,7 +295,7 @@ export function routeShippingGithubPrompt(prompt, context = {}) {
   // Match a direct user clause following the PR references. A negative merge
   // instruction does not cancel a separately requested replacement closure.
   const direct = unquotedText(trustedRoutingText);
-  const close = /(?:^|[.;!]\s+)(?:please\s+)?close\s+#(\d+)\s+in favou?r of\s+#(\d+)\b/.exec(direct);
+  const close = /(?:^|[.;!]\s+)(?:please\s+)?close\s+#(\d+)\s+in favou?r of\s+#(\d+)(?:\s*[,—-]\s*(?:but\s+)?do not merge(?: it)?)?[.!]?\s*$/.exec(direct);
   if (close && close[1] !== close[2]) {
     const references = new Set([...direct.slice(0, close.index).matchAll(/\b(?:pr|pull request)\s*#?(\d+)\b/g)]
       .map(match => match[1]));

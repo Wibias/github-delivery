@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { tempFixture } from "../helpers/temp-fixture.mjs";
 import { planRuntime, runtimeGate, readProjectPolicy, parsePolicy } from "../../scripts/lib/runtime-gate.mjs";
 import { combineShipGateResults } from "../../scripts/lib/ship-gate-policy.mjs";
+import { assertPreOpenPublicationEvidence } from "../../scripts/lib/delivery-workflow-controller.mjs";
 
 const repository = "acme/widget";
 const headSha = "a".repeat(40);
@@ -18,7 +19,8 @@ const policy = {
   fallback: ["stream"], exemptPrefixes: ["docs/"],
 };
 const paths = [{ filename: "docs/old", previous_filename: "src/room/move.js" }];
-const input = { repository, headSha, files: paths, policies: [policy, policy] };
+const baseSha = "b".repeat(40);
+const input = { repository, headSha, baseSha, files: paths, policies: [policy, policy] };
 
 test("only committed base and head policy count, including candidate removal", () => {
   const cwd = tempFixture("gd-factory-policy-");
@@ -34,6 +36,7 @@ test("only committed base and head policy count, including candidate removal", (
     return git("rev-parse", "HEAD");
   };
   const base = commit();
+  assert.deepEqual(readProjectPolicy(base, dir), policy);
   git("rm", "--cached", "verification/factory.json");
   const head = commit();
   writeFileSync(file, "null");
@@ -59,13 +62,22 @@ test("both endpoints and old names contribute, unknown paths get the fallback", 
   }
 });
 
-function proof(changeDecision = () => {}) {
+test("policy discovery also recognizes non-opted-in SHA-256 repositories", () => {
+  const cwd = tempFixture("gd-factory-sha256-");
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim();
+  git("init", "--quiet", "--object-format=sha256");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "plain");
+  assert.equal(readProjectPolicy(git("rev-parse", "HEAD"), cwd), null);
+});
+
+function proof(changeDecision = () => {}, changeChecks = () => {}, { headSha, baseSha } = input) {
   const root = tempFixture("gd-factory-");
   const dir = join(root, headSha, "candidate", "room");
   mkdirSync(dir, { recursive: true });
   const result = "pass";
   const shared = { repository, head_sha: headSha, run_id: "r1", stage: "candidate", result };
   const checks = ["join", "leave"].map((id) => ({ id, action: id, observed: "counter changed", result }));
+  changeChecks(checks);
   const detail = { ...shared, checks, surface: "web", feature: "room", cleanup: result };
   const data = JSON.stringify({ ...detail, driver: "browser" });
   const sha256 = createHash("sha256").update(data).digest("hex");
@@ -80,7 +92,7 @@ function proof(changeDecision = () => {}) {
   const brief = { repository, head_sha: headSha, stage: shared.stage, run_id: shared.run_id, objective: "Verify room",
     surface: "web", risk: "high", criteria };
   const intake = { repository, request: { repository, objective: brief.objective, author: "owner", implementer: "dev", criteria },
-    policy, base: "b".repeat(40) };
+    policy, base: baseSha };
   mkdirSync(join(root, "intake"));
   writeFileSync(join(root, "intake", hash(intake) + ".json"), JSON.stringify(intake));
   const log = "output";
@@ -99,6 +111,76 @@ function proof(changeDecision = () => {}) {
   writeFileSync(join(dir, "execution.json"), data);
   return { root, dir, write, receipt, run, shared, folder };
 }
+
+test("a sealed action that differs from the frozen criterion is not proof of that action", () => {
+  const { root } = proof(undefined, checks => { checks[0].action = "open FAQ"; });
+  assert.equal(runtimeGate({ ...input, root }).decision, "blocked");
+});
+
+test("an approval is bound to the reviewed base at both release boundaries", () => {
+  const { root } = proof();
+  const previous = process.env.GD_RUNTIME_EVIDENCE_ROOT;
+  process.env.GD_RUNTIME_EVIDENCE_ROOT = root;
+  try {
+    for (const base of [baseSha, "d".repeat(40), undefined]) {
+      const expected = base === baseSha ? "ready" : "blocked";
+      assert.equal(runtimeGate({ ...input, baseSha: base, root }).decision, expected);
+      const snapshot = { repo: repository, headOid: headSha, evidence: { changedFiles: paths,
+        runtimePolicies: [policy, policy], captureBoundary: { baseOid: base } } };
+      assert.equal(combineShipGateResults({ snapshot }).components.runtime.decision, expected);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.GD_RUNTIME_EVIDENCE_ROOT;
+    else process.env.GD_RUNTIME_EVIDENCE_ROOT = previous;
+  }
+});
+
+test("a new command cannot reuse a blocking check ID from the base", () => {
+  const { root } = proof();
+  const prior = { ...policy, quality: [{ ...policy.quality[0], script: "test:integration" }] };
+  assert.equal(runtimeGate({ ...input, root, policies: [prior, policy] }).decision, "blocked");
+});
+
+test("resuming a draft requires the original, still-valid runtime approval", () => {
+  const cwd = tempFixture("gd-factory-resume-");
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim();
+  const commit = () => {
+    git("add", "verification", "src");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "change");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "--quiet");
+  mkdirSync(join(cwd, "verification"));
+  mkdirSync(join(cwd, "src", "room"), { recursive: true });
+  writeFileSync(join(cwd, "verification", "factory.json"), JSON.stringify(policy));
+  const baseSha = commit();
+  writeFileSync(join(cwd, "src", "room", "join.js"), "export const guests = 2;");
+  const headSha = commit();
+  const { root, run, shared, folder } = proof(undefined, undefined, { headSha, baseSha });
+  const approved = runtimeGate({ ...input, root, baseSha, headSha, files: [{ path: "src/room/join.js" }] });
+  assert.equal(approved.decision, "ready", approved.blockers.join());
+  const runtime = { version: 1, required: true, approvalDigest: approved.approvalDigest };
+  const scope = { repo: repository, headSha, baseSha };
+  const snapshot = { ...scope, workflow: "create-pr-from-local-work",
+    preOpenGate: { ...scope, decision: "ready", runtime, fileCount: 1, diffIdentity: "sha256:" + "d".repeat(64) } };
+  const previous = process.env.GD_RUNTIME_EVIDENCE_ROOT;
+  const project = process.cwd();
+  try {
+    process.env.GD_RUNTIME_EVIDENCE_ROOT = root;
+    process.chdir(cwd);
+    const resume = () => assertPreOpenPublicationEvidence(snapshot, { action: "push_code", newTip: headSha });
+    assert.doesNotThrow(resume);
+    run({ ...shared, phase: "stopped", result: "fail" });
+    assert.throws(resume, /runtime_stale/);
+    run(shared);
+    writeFileSync(join(folder, "cleanup.log"), "changed");
+    assert.throws(resume, /runtime_stale/);
+  } finally {
+    process.chdir(project);
+    if (previous === undefined) delete process.env.GD_RUNTIME_EVIDENCE_ROOT;
+    else process.env.GD_RUNTIME_EVIDENCE_ROOT = previous;
+  }
+});
 
 test("a sealed malformed review cannot convert arrays into matching check identifiers", () => {
   for (const key of ["id", "feature"]) {

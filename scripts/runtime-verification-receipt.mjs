@@ -66,7 +66,7 @@ function verifyExecution(file, receipt) {
 }
 
 export function readRuntimeVerificationReceipt({
-  receiptPath, repository, headSha, feature, requiredChecks = [], requireProof = false, surface, stage, runId,
+  receiptPath, repository, headSha, feature, requiredChecks = [], requiredActions, requireProof = false, surface, stage, runId,
 }) {
   const expectedRepository = requireText(repository, "repository_required");
   const expectedHead = requireText(headSha, "head_sha_required");
@@ -105,7 +105,11 @@ export function readRuntimeVerificationReceipt({
 
   if (receipt.result === "pass") {
     for (const id of requiredChecks) {
-      if (!receipt.checks.some((check) => check.id === id)) throw new Error("required_check_missing:" + id);
+      const match = receipt.checks.find((check) => check.id === id);
+      if (!match) throw new Error("required_check_missing:" + id);
+      if (requiredActions && (!Object.hasOwn(requiredActions, id) || requiredActions[id] !== match.action)) {
+        throw new Error("required_action_mismatch:" + id);
+      }
     }
     if (requireProof && receipt.schema_version !== 2) throw new Error("execution_proof_required");
     if (receipt.schema_version === 2) verifyExecution(file, receipt);

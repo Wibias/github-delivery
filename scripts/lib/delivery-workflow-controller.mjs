@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { assertRuntimePublication } from "./runtime-gate.mjs";
 
 import {
   assertCreatePrPublicationComplete,
@@ -130,6 +131,7 @@ function normalizePreOpenGate(value) {
     headSha: value.headSha ? String(value.headSha) : null,
     diffIdentity: value.diffIdentity ? String(value.diffIdentity) : null,
     fileCount: Number.isInteger(value.fileCount) ? value.fileCount : null,
+    runtime: value.runtime ? structuredClone(value.runtime) : null,
     recordedAt: Number.isFinite(value.recordedAt) ? value.recordedAt : null,
   };
 }
@@ -259,6 +261,7 @@ export function assertPreOpenPublicationEvidence(snapshot, request = null) {
       throw new Error("pre_open_evidence_scope_mismatch");
     }
   }
+  assertRuntimePublication(gate);
   return structuredClone(gate);
 }
 
@@ -639,6 +642,7 @@ export function createDeliveryWorkflowController(options = {}) {
       headSha: result.headRefOid ?? result.headSha,
       diffIdentity: result.diffIdentity,
       fileCount: result.fileCount,
+      runtime: result.runtime,
       recordedAt: now(),
     });
     if (!record?.repo || !sameIdentity(record.repo, repo)) {

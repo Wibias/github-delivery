@@ -2,11 +2,14 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { parseNullDelimitedNameStatus } from "./branch-review-input.mjs";
 import { boundedSpawnSync } from "./subprocess-policy.mjs";
 import { readRuntimeVerificationReceipt } from "../runtime-verification-receipt.mjs";
 
 export const POLICY_PATH = "verification/factory.json";
 const SHA = /^[0-9a-f]{40}$/i;
+const GIT_OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 const ID = /^[a-z][a-z0-9-]{0,80}$/;
 const isId = value => typeof value === "string" && ID.test(value);
 const RISKS = ["low", "standard", "high", "critical"];
@@ -23,8 +26,8 @@ export function evidenceRoot(cwd = process.cwd()) {
 }
 
 export function readProjectPolicy(sha, cwd = process.cwd()) {
-  if (typeof sha !== "string" || !SHA.test(sha)) throw new Error("policy_commit_required");
-  const row = git(["ls-tree", sha, "--", POLICY_PATH], cwd);
+  if (typeof sha !== "string" || !GIT_OID.test(sha)) throw new Error("policy_commit_required");
+  const row = git(["ls-tree", "--full-tree", sha, "--", POLICY_PATH], cwd);
   if (!row) return null;
   if (!/^100(644|755) blob /.test(row)) throw new Error("policy_file_invalid");
   return parsePolicy(git(["show", sha + ":" + POLICY_PATH], cwd));
@@ -51,7 +54,7 @@ function validate(policy, repository) {
   const known = (name) => isId(name) && Object.hasOwn(policy.features, name);
   const path = (value) => typeof value === "string" && value.trim() && !value.startsWith("/") && !value.includes("..");
   for (const [name, checks] of Object.entries(policy.features)) {
-    if (!isId(name)) throw new Error("policy_feature_invalid");
+    if (!isId(name) || ["active", "attempts"].includes(name)) throw new Error("policy_feature_invalid");
     list(checks, isId);
   }
   list(policy.fallback, known);
@@ -112,12 +115,13 @@ function fileHash(file) {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
 }
 
-function approvalScope(dir, run, brief, policies) {
+function approvalScope(dir, run, brief, policies, baseSha) {
   if (!/^[a-f0-9]{64}$/.test(run.intake)) throw new Error("intake_missing");
   const intake = evidence(join(dir, "..", "..", "intake", run.intake + ".json"));
   const request = intake.request;
   if (hash(intake) !== run.intake || intake.repository !== run.repository ||
-      request.repository !== run.repository || intake.base !== run.base_sha ||
+      typeof baseSha !== "string" || !SHA.test(baseSha) || intake.base !== baseSha ||
+      request.repository !== run.repository || run.base_sha !== baseSha ||
       hash(intake.policy) !== hash(policies[1]) || request.objective !== brief.objective ||
       !person(request.implementer) || !person(request.author) || person(request.author) === person(request.implementer) ||
       person(run.reviewer) === person(request.implementer)) throw new Error("intake_mismatch");
@@ -134,6 +138,7 @@ function approvalScope(dir, run, brief, policies) {
 
 function verifyGates(attempt, run, features, policies) {
   const required = new Set(["structure", "launch", "doctor", "drive", "cleanup"]);
+  const definitions = new Map();
   for (const feature of Object.keys(features)) {
     required.add("seal-" + feature);
     required.add("verify-" + feature);
@@ -142,8 +147,14 @@ function verifyGates(attempt, run, features, policies) {
     if (!Array.isArray(policy.quality) || !policy.quality.some(g => g.blocking === true)) {
       throw new Error("quality_policy_missing");
     }
+    const ids = new Set();
     for (const gate of policy.quality) {
-      if (!isId(gate.id) || typeof gate.blocking !== "boolean") throw new Error("quality_policy_invalid");
+      if (!isId(gate.id) || ids.has(gate.id) || typeof gate.blocking !== "boolean") throw new Error("quality_policy_invalid");
+      ids.add(gate.id);
+      if (definitions.has(gate.id) && !isDeepStrictEqual(definitions.get(gate.id), gate)) {
+        throw new Error("quality_policy_conflict:" + gate.id);
+      }
+      definitions.set(gate.id, gate);
       if (gate.blocking) required.add("quality-" + gate.id);
     }
   }
@@ -155,7 +166,7 @@ function verifyGates(attempt, run, features, policies) {
   }
 }
 
-function readRun(dir, plan, stage, policies) {
+function readRun(dir, plan, stage, { policies, baseSha }) {
   const run = evidence(join(dir, "run.json"));
   if (run.head_sha !== plan.headSha || run.repository?.toLowerCase() !== plan.repository.toLowerCase() ||
       run.stage !== stage || run.phase !== "verified" || run.result !== "pass" ||
@@ -163,7 +174,7 @@ function readRun(dir, plan, stage, policies) {
   const attempt = join(dir, "attempts", run.run_id);
   const brief = evidence(join(attempt, "qa-brief.json"));
   const review = evidence(join(attempt, "decision.json"));
-  const features = approvalScope(dir, run, brief, policies);
+  const features = approvalScope(dir, run, brief, policies, baseSha);
   verifyGates(attempt, run, features, policies);
   if (run.brief_sha256 !== hash(brief) || run.review_sha256 !== hash(review) ||
       review.brief_sha256 !== run.brief_sha256 || review.result !== "pass" ||
@@ -183,19 +194,20 @@ function readRun(dir, plan, stage, policies) {
         !expected.delete(check.feature + "/" + check.id)) throw new Error("review_check_invalid");
   }
   if (expected.size) throw new Error("review_check_missing");
-  return { runId: run.run_id, intake: run.intake, features, proof: run.proof_sha256 };
+  return { runId: run.run_id, intake: run.intake, features, criteria: brief.criteria, proof: run.proof_sha256, approval: hash(run) };
 }
 
 export function runtimeGate(input) {
   const blockers = [];
   let plan;
   let approvedRun;
+  let approvalDigest;
   try {
     plan = planRuntime(input);
     if (Object.keys(plan.features).length || input.intake !== undefined) {
       const stage = "candidate";
       const dir = join(input.root || evidenceRoot(), plan.headSha, stage);
-      const { runId, intake, features, proof } = readRun(dir, plan, stage, input.policies);
+      const { runId, intake, features, proof, criteria, approval } = readRun(dir, plan, stage, input);
       if (input.intake !== undefined && intake !== input.intake) throw new Error("candidate_intake_mismatch");
       const hashes = {};
       for (const [feature, requiredChecks] of Object.entries(features).sort()) {
@@ -203,6 +215,7 @@ export function runtimeGate(input) {
           const outcome = readRuntimeVerificationReceipt({
             ...plan, receiptPath: join(dir, feature, "receipt.json"),
             feature, requiredChecks, stage, runId, requireProof: true,
+            requiredActions: Object.fromEntries(criteria.filter(c => c.feature === feature).map(c => [c.id, c.action])),
           });
           if (outcome.status !== "pass_current") blockers.push(feature + ":" + outcome.status);
           else hashes[feature] = fileHash(join(dir, feature, "receipt.json"));
@@ -211,7 +224,11 @@ export function runtimeGate(input) {
         }
       }
       if (hash(hashes) !== proof) blockers.push("approved_proof_changed");
-      if (!blockers.length) approvedRun = runId;
+      if (hash(evidence(join(dir, "run.json"))) !== approval) blockers.push("approval_changed");
+      if (!blockers.length) {
+        approvedRun = runId;
+        approvalDigest = approval;
+      }
     }
   } catch (error) {
     blockers.push(error.code || error.message);
@@ -219,6 +236,19 @@ export function runtimeGate(input) {
   return {
     decision: blockers.length ? "blocked" : "ready", complete: true, blockers,
     required: input.intake !== undefined || !plan || Object.keys(plan.features).length > 0, plan,
-    ...(approvedRun ? { approvedRun } : {}),
+    ...(approvedRun ? { approvedRun, approvalDigest } : {}),
   };
+}
+
+export function assertRuntimePublication(gate) {
+  const binding = gate.runtime;
+  if (binding?.version !== 1 || typeof binding.required !== "boolean") throw new Error("pre_open_runtime_missing");
+  if (!binding.required) return;
+  const { baseSha, headSha, repo: repository } = gate;
+  const policies = [baseSha, headSha].map(sha => readProjectPolicy(sha));
+  const files = parseNullDelimitedNameStatus(git(["diff", "--name-status", "-z", baseSha + "..." + headSha]));
+  const fresh = runtimeGate({ repository, headSha, baseSha, policies, files, changedCount: gate.fileCount });
+  if (fresh.decision !== "ready" || !fresh.approvalDigest || fresh.approvalDigest !== binding.approvalDigest) {
+    throw new Error("pre_open_runtime_stale");
+  }
 }

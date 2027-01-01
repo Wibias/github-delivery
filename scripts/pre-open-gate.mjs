@@ -461,7 +461,7 @@ async function main() {
     ...evaluate(plan, evidence),
   });
   const runtime = runtimeGate({
-    repository: repo, headSha: input.headRefOid, files: input.files,
+    repository: repo, headSha: input.headRefOid, baseSha: input.baseRefOid, files: input.files,
     policies: [readProjectPolicy(input.baseRefOid), readProjectPolicy(input.headRefOid)],
   });
   if (runtime.required) {
@@ -469,7 +469,8 @@ async function main() {
     result.blockers.push(...runtime.blockers.map((reason) => "runtime:" + reason));
     if (runtime.blockers.length) result.decision = "blocked";
   }
-  persistCheckpoint(checkpoint, result, hygieneEvidence);
+  const binding = { version: 1, required: runtime.required, approvalDigest: runtime.approvalDigest };
+  persistCheckpoint(checkpoint, { ...result, runtime: binding }, hygieneEvidence);
   const emitted = compact ? compactPreOpenGateReport(result) : result;
   const json = JSON.stringify(emitted, null, 2) + "\n";
   process.stdout.write(json);

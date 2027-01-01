@@ -41,6 +41,7 @@ const GRAPH = {
 function readyGate(overrides = {}) {
   return {
     decision: "ready",
+    runtime: { version: 1, required: false },
     repo: "acme/widgets",
     baseRef: "dev",
     headRef: "task",
@@ -151,6 +152,8 @@ test("local-work create_pr binds the exact gate head when headRef is a SHA", () 
     },
   };
   const plan = publicationPlan("checkpoint.json");
+  assert.throws(() => assertPreOpenPublicationEvidence(snapshot, plan.requests[1]), /runtime/);
+  snapshot.preOpenGate.runtime = { version: 1, required: false };
   assert.doesNotThrow(() => assertPreOpenPublicationEvidence(snapshot, plan.requests[1]));
 
   const wrongBranchGate = {

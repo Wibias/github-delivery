@@ -15,6 +15,7 @@ const GRAPH = {
 function readyGate() {
   return {
     decision: "ready",
+    runtime: { version: 1, required: false },
     repo: "acme/widgets",
     baseRef: "dev",
     headRef: "task",

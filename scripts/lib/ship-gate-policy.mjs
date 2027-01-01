@@ -90,6 +90,7 @@ export function combineShipGateResults({
   // Only an explicit pair of null policies proves that neither endpoint opted in.
   authoritative.runtime = runtimeGate({
     repository: snapshot?.repo, headSha: snapshot?.headOid,
+    baseSha: snapshot?.evidence?.captureBoundary?.baseOid ?? snapshot?.baseOid,
     files: snapshot?.evidence?.changedFiles, policies: snapshot?.evidence?.runtimePolicies,
     changedCount: snapshot?.evidence?.pullRequest?.changedFiles,
   });
