@@ -7,8 +7,10 @@ Apply this module only when a project-local verification skill exists and the ca
 When this module applies, identify the project-local `.agents/skills/verify-*` owner and the affected feature-map entries. Run the covered real user-facing path after implementation and evaluate its receipt with:
 
 ```text
-node scripts/runtime-verification-receipt.mjs --receipt <receipt.json> --repo OWNER/REPO --head <FULL_HEAD_SHA>
+node scripts/runtime-verification-receipt.mjs --receipt <receipt.json> --repo OWNER/REPO --head <FULL_HEAD_SHA> --feature <feature> --check <required-id>
 ```
+
+For repositories with `verification/factory.json`, pre-open and final ship gates independently union the committed base and head requirements for both sides of renames. They read only local `<git-path factory-evidence>/<head>/candidate/run.json` and sibling `<feature>/receipt.json` with its hashed `execution.json`. Set `GD_RUNTIME_EVIDENCE_ROOT` only to a trusted local evidence directory when using a separate checkout. Never read receipts from a pull request tree. A missing, failed, stale, incomplete or mismatched run blocks delivery even with local CI evidence. Capture a fresh snapshot at merge time. Re-run the project factory on the exact candidate before retrying. No deployment, remote waiver or merge authority is implied.
 
 Interpret the classifier exactly:
 

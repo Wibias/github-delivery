@@ -9,6 +9,18 @@ import { evaluateRuntimeVerificationReceipt } from "../../scripts/runtime-verifi
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const OTHER_HEAD = "89abcdef0123456789abcdef0123456789abcdef";
 
+test("a current receipt cannot satisfy an independent feature or check requirement by label alone", async () => {
+  const expected = { repository: "owner/repo", headSha: HEAD, feature: "settings", requiredChecks: ["settings-roundtrip"] };
+  for (const [change, why] of [
+    [{ feature: "faq" }, /feature_mismatch/],
+    [{ checks: [{ id: "settings-visible", result: "pass" }] }, /required_check_missing/],
+    [{ checks: [{ result: "pass" }] }, /check_id/],
+    [{ checks: Array(2).fill({ id: "settings-roundtrip", result: "pass" }) }, /duplicate_check/],
+  ]) {
+    await assert.rejects(evaluateRuntimeVerificationReceipt({ ...expected, receiptPath: await receipt(change) }), why);
+  }
+});
+
 async function receipt(overrides = {}) {
   const directory = tempFixture("gd-runtime-receipt-");
   const file = path.join(directory, "receipt.json");

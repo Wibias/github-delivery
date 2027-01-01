@@ -6,6 +6,7 @@ Policy modules:
 - git
 - ci
 - publication
+- runtime-verification (when a project-local verify-* skill exists and the candidate changes observable runtime behavior or has material runtime risk)
 <!-- policy-modules:end -->
 
 # Create PR from local work

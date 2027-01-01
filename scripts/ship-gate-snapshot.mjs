@@ -21,6 +21,7 @@ import {
   selectAuthoritativeCheckEvidence,
 } from "./lib/required-checks-policy.mjs";
 import { createSnapshotEnvelope } from "./lib/snapshot-schema.mjs";
+import { parsePolicy, POLICY_PATH } from "./lib/runtime-gate.mjs";
 import {
   attachRepositoryPermissions,
   feedbackPermissionLogins,
@@ -377,10 +378,12 @@ function fetchCodeowners(owner, name, ref) {
   return source;
 }
 
-function fetchPolicy(owner, name, pr) {
+function fetchPolicy(owner, name, pr, baseOid, headOid) {
   const query = `
-    query($owner: String!, $name: String!, $number: Int!) {
+    query($owner: String!, $name: String!, $number: Int!, $baseFactory: String!, $headFactory: String!) {
       repository(owner: $owner, name: $name) {
+        baseFactory: object(expression: $baseFactory) { ... on Blob { text isTruncated } }
+        headFactory: object(expression: $headFactory) { ... on Blob { text isTruncated } }
         branchProtectionRules(first: 100) {
           pageInfo { hasNextPage }
           nodes { pattern }
@@ -419,6 +422,8 @@ function fetchPolicy(owner, name, pr) {
     `name=${graphqlCliField(name, "name")}`,
     "-F",
     `number=${pr}`,
+    "-f", `baseFactory=${baseOid}:${POLICY_PATH}`,
+    "-f", `headFactory=${headOid}:${POLICY_PATH}`,
   ]);
   if (!response.ok) {
     return {
@@ -480,6 +485,11 @@ function fetchPolicy(owner, name, pr) {
     readable: true,
     complete,
     branchProtectionRules,
+    runtimePolicies: [repository.baseFactory, repository.headFactory].map((blob) => {
+      if (blob === null) return null;
+      if (!blob || blob.isTruncated) throw new Error("runtime_policy_unreadable");
+      return parsePolicy(blob.text);
+    }),
     latestOpinionatedReviews,
     mergeQueue: {
       enabled: pullRequest.isMergeQueueEnabled === true,
@@ -853,7 +863,9 @@ try {
   prEvidence.reviewRequests = reviewRequests.rows || [];
   const base = prEvidence.baseRefName;
   const restPull = fetchRestPull(owner, name, pr);
-  const policy = fetchPolicy(owner, name, pr);
+  const headOid = prEvidence.headRefOid;
+  const baseOid = fetchBranchOid(owner, name, base);
+  const policy = fetchPolicy(owner, name, pr, baseOid, headOid);
   if (
     policy.nativeStack?.queried === true &&
     Object.prototype.hasOwnProperty.call(policy.nativeStack, "stack")
@@ -868,8 +880,6 @@ try {
   }
   const protectionBase =
     normalizeNativeStack(prEvidence.stack).baseRefName || base;
-  const headOid = prEvidence.headRefOid;
-  const baseOid = fetchBranchOid(owner, name, base);
   const testMergeOid = fetchTestMergeOid(owner, name, pr, restPull);
 
   const changedFiles = restCollection(
@@ -1116,7 +1126,7 @@ try {
     headOid,
     capturedAt,
     sources: capture.sources,
-    evidence: capture.evidence,
+    evidence: { ...capture.evidence, runtimePolicies: policy.runtimePolicies ?? [] },
   });
 
   const json = `${JSON.stringify(snapshot, null, 2)}\n`;

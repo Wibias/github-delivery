@@ -69,6 +69,8 @@ function unsupportedActiveRuleTypes(snapshot) {
   )].sort();
 }
 
+import { runtimeGate } from "./runtime-gate.mjs";
+
 export function combineShipGateResults({
   snapshot,
   mutationProfile,
@@ -86,6 +88,13 @@ export function combineShipGateResults({
     reviewThreads,
     wake,
   };
+  const policies = snapshot?.evidence?.runtimePolicies;
+  if (policies !== undefined) {
+    authoritative.runtime = runtimeGate({
+      repository: snapshot.repo, headSha: snapshot.headOid,
+      files: snapshot.evidence.changedFiles, policies,
+    });
+  }
   const blockers = [];
   const unknowns = [];
   const localEvidenceActive =
@@ -221,6 +230,7 @@ export function combineShipGateResults({
     localEvidence: requiredChecks?.localEvidence || null,
     advisories,
     components: {
+      ...(authoritative.runtime?.required ? { runtime: authoritative.runtime } : {}),
       requiredChecks: {
         ...componentSummary(requiredChecks),
         sha: requiredChecks?.authoritativeCheckSha || requiredChecks?.sha || null,

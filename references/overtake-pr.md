@@ -7,6 +7,7 @@ Policy modules:
 - ci
 - reviews
 - publication
+- runtime-verification (when a project-local verify-* skill exists and the candidate changes observable runtime behavior or has material runtime risk)
 - stacks (when stack topology is detected)
 <!-- policy-modules:end -->
 
