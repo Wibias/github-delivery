@@ -79,6 +79,7 @@ export const KNOWN_SECURITY_SURFACE_IDS = [
   "api_compatibility",
 ];
 
+const CONTAINER_DEFINITION_RE = /(?:^|\/)(?:Dockerfile|(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml)$/i;
 const DOMAIN_SPECS = [
   ["authn", "security", /auth|session|login|oauth|jwt|passport|credential/i, /authenticate|login|logout|session|oauth|jwt|bearer|password|passkey|webauthn|cookie|token/i],
   ["authz", "security", /authz|acl|rbac|permission|policy|admin|owner|access/i, /authorize|permission|role|scope|isAdmin|canAccess|requireOwner|requireAdmin|policy/i],
@@ -240,7 +241,9 @@ export function planReviewScope(input = {}) {
     }
 
     for (const [id, category, pathRe, textRe] of DOMAIN_SPECS) {
-      if (classifiedPaths.some((path) => pathRe.test(path))) addEvidence(evidence, id, category, 1, "path signal", file.path);
+      if (id === "iac_docker" && classifiedPaths.some((path) => CONTAINER_DEFINITION_RE.test(path))) {
+        addEvidence(evidence, id, category, 3, "container definition", file.path);
+      } else if (classifiedPaths.some((path) => pathRe.test(path))) addEvidence(evidence, id, category, 1, "path signal", file.path);
       const addedHit = added.find((line) => textRe.test(line));
       const removedHit = removed.find((line) => textRe.test(line));
       if (addedHit) addEvidence(evidence, id, category, 2, "added-line signal", file.path, addedHit);
