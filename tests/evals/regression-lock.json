@@ -258,5 +258,9 @@
   {
     "id": "R-overtake-unavailable-2026-08-08",
     "sha256": "954d2c11c429d35c6c87d1ee0ff9b5464e767384e73fe70c48802ed4acc15724"
+  },
+  {
+    "id": "R-wrong-runtime-feature-2027-01-01",
+    "sha256": "ff72d6e70a40f1b591d4995feea260d4ea082fc75c5c6aff2fb19ebebcbb8692"
   }
 ]

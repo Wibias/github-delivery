@@ -1,5 +1,6 @@
 import { nativeStackShipGateUnknowns } from "./merge-stack-policy.mjs";
 import { nativeStackUnknowns } from "./native-stack-policy.mjs";
+import { runtimeGate } from "./runtime-gate.mjs";
 
 const UNDERSTOOD_ACTIVE_RULE_TYPES = new Set([
   "deletion",
@@ -69,8 +70,6 @@ function unsupportedActiveRuleTypes(snapshot) {
   )].sort();
 }
 
-import { runtimeGate } from "./runtime-gate.mjs";
-
 export function combineShipGateResults({
   snapshot,
   mutationProfile,
@@ -93,6 +92,7 @@ export function combineShipGateResults({
     authoritative.runtime = runtimeGate({
       repository: snapshot.repo, headSha: snapshot.headOid,
       files: snapshot.evidence.changedFiles, policies,
+      changedCount: snapshot.evidence.pullRequest?.changedFiles,
     });
   }
   const blockers = [];

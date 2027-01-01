@@ -853,7 +853,7 @@ try {
     "--repo",
     repo,
     "--json",
-    "number,title,state,isDraft,url,updatedAt,baseRefName,headRefOid,mergeStateStatus,mergeable,reviewDecision,commits,author",
+    "number,title,state,isDraft,url,updatedAt,baseRefName,headRefOid,mergeStateStatus,mergeable,reviewDecision,commits,author,changedFiles",
   ]);
   const reviewRequests = restCollection(
     `repos/${owner}/${name}/pulls/${pr}/requested_reviewers`,

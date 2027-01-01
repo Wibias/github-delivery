@@ -51,6 +51,7 @@ test("both endpoints and old names contribute, unknown paths get the fallback", 
   assert.deepEqual(planRuntime({ ...input, files: [{ path: "docs/only" }] }).features, {});
   assert.deepEqual(planRuntime({ ...input, files: [{ path: "new" }] }).features, { stream: ["observe"] });
   assert.equal(runtimeGate({ ...input, policies: [null, null] }).required, false);
+  assert.equal(runtimeGate({ ...input, files: [{ path: "docs/a" }], changedCount: 2 }).decision, "blocked");
   for (const bad of [{}, { ...policy, fallback: [] }, { ...policy, repository: "another/repo" },
     { ...policy, fallback: ["../x"] }, { ...policy, rules: [{ prefixes: [""], risk: "low", features: [] }] }]) {
     assert.equal(runtimeGate({ ...input, policies: [bad, null] }).decision, "blocked");
@@ -71,6 +72,15 @@ function proof() {
     side_effects: [], started_resources: [] };
   const write = (value) => writeFileSync(join(dir, "receipt.json"), JSON.stringify(value));
   const run = (value) => writeFileSync(join(dir, "..", "run.json"), JSON.stringify(value));
+  const folder = join(dir, "..", "attempts", shared.run_id);
+  mkdirSync(folder, { recursive: true });
+  const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const brief = { ...shared, criteria: checks.map(({ id }) => ({ id, feature: "room" })) };
+  const review = { ...shared, reviewer: "QA", brief_sha256: hash(brief),
+    checks: checks.map((item) => ({ ...item, feature: "room" })) };
+  writeFileSync(join(folder, "decision.json"), JSON.stringify(review));
+  writeFileSync(join(folder, "qa-brief.json"), JSON.stringify(brief));
+  Object.assign(shared, { phase: "verified", reviewer: "QA", brief_sha256: hash(brief), review_sha256: hash(review) });
   run(shared);
   write(receipt);
   writeFileSync(join(dir, "execution.json"), data);
@@ -81,6 +91,11 @@ test("only a matching completed run and intact action observations pass", () => 
   const { root, dir, write, receipt, run, shared } = proof();
   const gate = () => runtimeGate({ ...input, root });
   assert.equal(gate().decision, "ready");
+  for (const patch of [{ phase: "awaiting-review" }, { reviewer: "" }, { review_sha256: "" }, { brief_sha256: "wrong" }]) {
+    run({ ...shared, ...patch });
+    assert.equal(gate().decision, "blocked");
+  }
+  run(shared);
   for (const patch of [{ checks: receipt.checks.slice(1) }, { stage: "staging" }, { schema_version: 1 },
     { run_id: "old" }, { feature: "stream" }, { head_sha: "b".repeat(40) }, { surface: "cli" },
     { cleanup: "fail" }, { checks: receipt.checks.toReversed() }, { artifacts: [{ path: "../execution.json" }] }]) {
