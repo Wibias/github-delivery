@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 
 import {
   hasExplicitMergeIntent,
@@ -449,5 +450,50 @@ test("routes conversion to a PRD without granting explicit mutation actions", ()
       mutationMode: "maintainer",
       explicitActions: [],
     }, prompt);
+  }
+});
+
+const locked = readFileSync(new URL("../evals/regression-cases.jsonl", import.meta.url), "utf8")
+  .trim().split(/\r?\n/).map(line => JSON.parse(line));
+
+for (const [id, workflow] of [
+  ["R-supersede-no-merge-2026-08-08", "references/supersede-pr.md"],
+  ["R-overtake-unavailable-2026-08-08", "references/overtake-pr.md"],
+]) {
+  test("routed locked prompt " + id + " keeps merge out of scope", () => {
+    const input = locked.find(row => row.id === id);
+    const route = routeShippingGithubPrompt(input.prompt);
+    assert.equal(route?.workflow, workflow);
+    assert.equal(route.mutationMode, "maintainer");
+    assert.ok(!route.explicitActions.includes("merge_pr"));
+  });
+}
+
+test("reference-first replacement allows only the requested closure", () => {
+  for (const prompt of [
+    "PR #12 and PR #45. Close #12 in favor of #45.",
+    locked.find(row => row.id === "R-supersede-no-merge-2026-08-08").prompt,
+  ]) {
+    assert.deepEqual(routeShippingGithubPrompt(prompt).explicitActions, ["close_pr"], prompt);
+  }
+});
+
+test("reference-first routing does not elevate a quote, a question or a negation", () => {
+  for (const prompt of [
+    "PR #12 and PR #45. Close #12 in favor of #45?",
+    "PR #12 and PR #45. Close #12 in favor of #45 only after I confirm.",
+    "PR #12 and PR #45. Close #12 in favor of #45. Wait for my confirmation.",
+    "PR #12 and PR #45. Wait for my confirmation before closing anything. Close #12 in favor of #45 — but do not merge it.",
+    "Ask me first. PR #12 and PR #45. Close #12 in favor of #45.",
+    "PR #12 and PR #45. Do not act yet. Close #12 in favor of #45.",
+    "PR #12 is obsolete. Do not close #12 in favor of #45.",
+    "PR #12 is obsolete. Should I close #12 in favor of #45?",
+    'PR #12. "Close #12 in favor of #45."',
+    "PR #32 has no response. As maintainer I do not want to take it over.",
+    "PR #32. Could the maintainer take it over?",
+    "PR #32. The author wrote: as maintainer I want to take it over.",
+  ]) {
+    const route = routeShippingGithubPrompt(prompt);
+    assert.ok(!route?.explicitActions.length, prompt);
   }
 });

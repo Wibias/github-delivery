@@ -1,5 +1,6 @@
 import { nativeStackShipGateUnknowns } from "./merge-stack-policy.mjs";
 import { nativeStackUnknowns } from "./native-stack-policy.mjs";
+import { runtimeGate } from "./runtime-gate.mjs";
 
 const UNDERSTOOD_ACTIVE_RULE_TYPES = new Set([
   "deletion",
@@ -86,6 +87,13 @@ export function combineShipGateResults({
     reviewThreads,
     wake,
   };
+  // Only an explicit pair of null policies proves that neither endpoint opted in.
+  authoritative.runtime = runtimeGate({
+    repository: snapshot?.repo, headSha: snapshot?.headOid,
+    baseSha: snapshot?.evidence?.captureBoundary?.baseOid ?? snapshot?.baseOid,
+    files: snapshot?.evidence?.changedFiles, policies: snapshot?.evidence?.runtimePolicies,
+    changedCount: snapshot?.evidence?.pullRequest?.changedFiles,
+  });
   const blockers = [];
   const unknowns = [];
   const localEvidenceActive =
@@ -221,6 +229,7 @@ export function combineShipGateResults({
     localEvidence: requiredChecks?.localEvidence || null,
     advisories,
     components: {
+      ...(authoritative.runtime?.required ? { runtime: authoritative.runtime } : {}),
       requiredChecks: {
         ...componentSummary(requiredChecks),
         sha: requiredChecks?.authoritativeCheckSha || requiredChecks?.sha || null,

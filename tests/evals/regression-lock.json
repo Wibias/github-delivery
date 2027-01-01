@@ -258,5 +258,29 @@
   {
     "id": "R-overtake-unavailable-2026-08-08",
     "sha256": "954d2c11c429d35c6c87d1ee0ff9b5464e767384e73fe70c48802ed4acc15724"
+  },
+  {
+    "id": "R-wrong-runtime-feature-2027-01-01",
+    "sha256": "ff72d6e70a40f1b591d4995feea260d4ea082fc75c5c6aff2fb19ebebcbb8692"
+  },
+  {
+    "id": "R-legacy-runtime-snapshot-2027-01-01",
+    "sha256": "d89cd46ce73a47bb487549a4eb30bcdfff0923f231c8d0992a9af0958dcc37be"
+  },
+  {
+    "id": "R-unified-wake-2027-01-01",
+    "sha256": "19c534a17afb40fedef88a096ade683e001d2a6512a1ab3886117cc61529042f"
+  },
+  {
+    "id": "R-security-owner-2027-01-01",
+    "sha256": "8bbcb4dd09c6ab67dcce471238f39520d40cd6ec9c094d0acf26b2947c5bcd79"
+  },
+  {
+    "id": "R-ci-base-health-2027-01-01",
+    "sha256": "14f8a432554f1b253ecfd93c55239227c7b192fb2049624864a45829df2dfeae"
+  },
+  {
+    "id": "R-publication-runtime-2027-01-01",
+    "sha256": "07835fb8bc55e5ec1f53897f7a891590a932ea7017f9bc5b45449a6c486ba04b"
   }
 ]

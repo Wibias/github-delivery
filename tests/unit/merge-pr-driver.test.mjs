@@ -44,6 +44,7 @@ function readySnapshot({ state = "OPEN", isDraft = false, authorLogin = "alice" 
       viewer: complete,
     },
     evidence: {
+      runtimePolicies: [null, null],
       pullRequest: {
         url: "https://example.test/pr/42",
         headRefOid: HEAD,
@@ -99,6 +100,14 @@ test("merge driver gate is ready for a clean open PR", () => {
   assert.equal(gate.ready, true);
   assert.equal(gate.decision, "ready");
   assert.deepEqual(gate.blockers, []);
+});
+
+test("merge driver cannot approve a pre-factory snapshot", () => {
+  const snapshot = readySnapshot();
+  delete snapshot.evidence.runtimePolicies;
+  const gate = buildGateOutput(snapshot, "maintainer");
+  assert.equal(gate.ready, false);
+  assert.ok(gate.blockers.includes("runtime:policy_endpoints_missing"));
 });
 
 test("merge driver gate blocks on required-check pending", () => {

@@ -19,6 +19,7 @@ import {
 import { resolveDeliveryWorkflowProfile } from "./lib/delivery-workflow-profiles.mjs";
 import { preOpenHygieneReceipts, validatePreOpenHygieneEvidence } from "./lib/pre-open-hygiene-evidence.mjs";
 import { planReviewScope } from "./lib/review-scope.mjs";
+import { readProjectPolicy, runtimeGate } from "./lib/runtime-gate.mjs";
 import { projectBugScope, projectSecurityScope } from "./lib/review-scope-compat.mjs";
 import {
   PRE_OPEN_EVIDENCE_SCHEMA_VERSION,
@@ -256,6 +257,7 @@ export function compactPreOpenGateReport(result) {
     diffIdentity: result?.diffIdentity,
     fileCount: result?.fileCount,
     decision: result?.decision,
+    ...(result?.runtime ? { runtime: result.runtime } : {}),
     complete: result?.complete,
     implementationDiffPresent: result?.implementationDiffPresent,
     evidenceApplied: result?.evidenceApplied,
@@ -458,7 +460,17 @@ async function main() {
     fileCount: plan.fileCount,
     ...evaluate(plan, evidence),
   });
-  persistCheckpoint(checkpoint, result, hygieneEvidence);
+  const runtime = runtimeGate({
+    repository: repo, headSha: input.headRefOid, baseSha: input.baseRefOid, files: input.files,
+    policies: [readProjectPolicy(input.baseRefOid), readProjectPolicy(input.headRefOid)],
+  });
+  if (runtime.required) {
+    result.runtime = runtime;
+    result.blockers.push(...runtime.blockers.map((reason) => "runtime:" + reason));
+    if (runtime.blockers.length) result.decision = "blocked";
+  }
+  const binding = { version: 1, required: runtime.required, approvalDigest: runtime.approvalDigest };
+  persistCheckpoint(checkpoint, { ...result, runtime: binding }, hygieneEvidence);
   const emitted = compact ? compactPreOpenGateReport(result) : result;
   const json = JSON.stringify(emitted, null, 2) + "\n";
   process.stdout.write(json);

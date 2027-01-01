@@ -20,6 +20,12 @@ Necessary/useful **human** (esp. owners/maintainers) + CodeRabbit/Codex comments
 
 **Keep going until merge-ready** (or a hard blocker). Do **not** stop after an arbitrary round count or wall-clock budget.
 
+The locked successor `R-ci-base-health-2027-01-01` replaces the automatic in-PR repair clause of `R-ci-fix-unrelated-required-2026-07-31`. Apply GD-CI-002. Verify the base is current, then compare the required failure on the exact head and base. Untouched files alone establish nothing. Fix a PR-only regression here. A reproduced base failure remains a blocker with a separate follow-up unless a stricter applicable project rule or user direction assigns it here. Investigate unknown origin before proceeding.
+
+<!-- assertion: base-health-before-scope -->
+<!-- assertion: shared-failure-remains-a-blocker -->
+<!-- assertion: unknown-origin-needs-investigation -->
+
 ## Hygiene passes
 
 Resolve the two passes independently:

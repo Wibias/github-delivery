@@ -58,6 +58,7 @@ function hygienePasses() {
 function readyGate(overrides = {}) {
   return {
     decision: "ready",
+    runtime: { version: 1, required: false },
     repo: REPO,
     baseRef: BASE_REF,
     headRef: BRANCH,

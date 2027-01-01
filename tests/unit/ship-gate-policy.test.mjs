@@ -21,6 +21,7 @@ function input(overrides = {}) {
       pr: 42,
       headOid: "abc123",
       evidence: {
+      runtimePolicies: [null, null],
       pullRequest: {
         url: "https://github.com/Wibias/github-delivery/pull/42",
         mergeStateStatus: "CLEAN",
@@ -51,6 +52,14 @@ function input(overrides = {}) {
     ...overrides,
   };
 }
+
+test("a legacy snapshot cannot bypass runtime evidence even when all other components are ready", () => {
+  const values = input();
+  delete values.snapshot.evidence.runtimePolicies;
+  const gate = combineShipGateResults(values);
+  assert.equal(gate.decision, "blocked");
+  assert.ok(gate.blockers.includes("runtime:policy_endpoints_missing"));
+});
 
 test("returns ready only when every authoritative component is ready", () => {
   const result = combineShipGateResults(input());

@@ -240,6 +240,21 @@ test("routes Docker privilege changes", () => {
   assert.ok(result.securityReview.requiredDomains.includes("iac_docker"));
 });
 
+test("requires Docker review independently of a removed-control lead", () => {
+  const result = plan([file("Dockerfile", "+ENV MODE=build"), file("routes.ts", "-requireAuth();")]);
+  assert.ok(result.securityReview.requiredDomains.includes("iac_docker"));
+  assert.equal(result.removedControlLeads.length, 1);
+  assert.ok(result.requiredProbes.includes("removed-controls"));
+  assert.ok(!result.securityReview.requiredDomains.includes("crypto_session"));
+});
+
+test("routes renamed Docker definitions without escalating documentation references", () => {
+  const moved = plan([file("build/template", "+# template", { previousPath: "worker/Dockerfile" })]);
+  assert.ok(moved.securityReview.requiredDomains.includes("iac_docker"));
+  const docs = plan([file("docs/Dockerfile.md", "+Example")]);
+  assert.ok(!docs.securityReview.requiredDomains.includes("iac_docker"));
+});
+
 test("records missing patch uncertainty instead of pretending precision", () => {
   const result = plan([file("src/auth/login.ts", "")]);
   assert.equal(result.complete, false);

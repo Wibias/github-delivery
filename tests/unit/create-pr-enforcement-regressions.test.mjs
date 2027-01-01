@@ -26,6 +26,7 @@ const HEAD = "b".repeat(40);
 function readyGate() {
   return {
     decision: "ready",
+    runtime: { version: 1, required: false },
     repo: "acme/widgets",
     baseRef: "main",
     headRef: "feature/widgets",
